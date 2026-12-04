@@ -1,6 +1,5 @@
 import type { Paged, Project, ProjectStatus, ToolType } from '@/types'
-import { addActivity, delay, getDb, save, uid } from '@/mocks/store'
-import { MOCK_GENERATION_MS } from '@/utils/constants'
+import { api, apiPaged } from './api'
 
 export interface ProjectFilters {
   q?: string
@@ -17,91 +16,95 @@ export interface CreateProjectInput {
   category: string
   description?: string
   instructions?: string
-  assetNames: string[]
+  captions?: string
+  logo?: File[]
+  images?: File[]
 }
 
-/** Mock generation: a processing project flips to "ready" after MOCK_GENERATION_MS. */
-function settle() {
-  const db = getDb()
-  let changed = false
-  for (const p of db.projects) {
-    if (p.status === 'processing' && Date.now() - new Date(p.createdAt).getTime() >= MOCK_GENERATION_MS) {
-      p.status = 'ready'
-      p.updatedAt = new Date().toISOString()
-      addActivity('generation_completed', `Generation finished for ${p.businessName}`)
-      changed = true
-    }
+interface ProspectDto {
+  id: string
+  workflow: 'instagram' | 'website_redesign'
+  displayName: string
+  instagramUrl: string | null
+  websiteUrl: string | null
+  category: string | null
+  details: { description?: string; instructions?: string }
+  assets?: { name: string }[]
+  latestAnalysisId?: string | null
+  latestAnalysisStatus?: 'draft' | 'queued' | 'running' | 'completed' | 'failed'
+  scoreTotal?: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+const STATUS_FROM_API: Record<string, ProjectStatus> = { draft: 'draft', queued: 'processing', running: 'processing', completed: 'ready', failed: 'failed' }
+const STATUS_TO_API: Partial<Record<ProjectStatus, string>> = { draft: 'draft', processing: 'processing', ready: 'completed', failed: 'failed' }
+
+function toProject(p: ProspectDto): Project {
+  const type: ToolType = p.workflow === 'instagram' ? 'instagram' : 'redesign'
+  return {
+    id: p.id,
+    name: `${p.displayName} ${type === 'instagram' ? 'website' : 'redesign'}`,
+    businessName: p.displayName,
+    type,
+    status: STATUS_FROM_API[p.latestAnalysisStatus ?? 'draft'] ?? 'draft',
+    sourceUrl: (type === 'instagram' ? p.instagramUrl : p.websiteUrl) ?? '',
+    instagramUrl: p.instagramUrl ?? undefined,
+    category: p.category ?? 'Other',
+    description: p.details?.description,
+    instructions: p.details?.instructions,
+    assetNames: p.assets?.map((a) => a.name) ?? [],
+    analysisId: p.latestAnalysisId ?? null,
+    score: p.scoreTotal ?? null,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
   }
-  if (changed) save()
-}
-
-function deriveName(url: string, type: ToolType): string {
-  try {
-    const u = new URL(url)
-    const raw = type === 'instagram' ? u.pathname.split('/').filter(Boolean)[0] ?? u.hostname : u.hostname.replace(/^www\./, '').split('.')[0]
-    return raw.replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-  } catch { return 'New Business' }
 }
 
 export const projectsApi = {
   async list(f: ProjectFilters = {}): Promise<Paged<Project>> {
-    settle()
     const { q = '', type = 'all', status = 'all', page = 1, pageSize = 6 } = f
-    const needle = q.trim().toLowerCase()
-    const all = getDb().projects
-      .filter((p) => (type === 'all' || p.type === type) && (status === 'all' || p.status === status))
-      .filter((p) => !needle || `${p.name} ${p.businessName} ${p.category}`.toLowerCase().includes(needle))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    const start = (page - 1) * pageSize
-    return delay({ data: all.slice(start, start + pageSize), meta: { page, pageSize, total: all.length } }, 250)
+    const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+    if (q.trim()) qs.set('q', q.trim())
+    if (type !== 'all') qs.set('workflow', type === 'instagram' ? 'instagram' : 'website_redesign')
+    const apiStatus = status === 'all' ? undefined : STATUS_TO_API[status]
+    if (status !== 'all' && !apiStatus) return { data: [], meta: { page, pageSize, total: 0 } } // approved/rejected/published arrive in later phases
+    if (apiStatus) qs.set('status', apiStatus)
+    const res = await apiPaged<ProspectDto>(`/prospects?${qs}`)
+    return { data: res.data.map(toProject), meta: res.meta }
   },
 
   async get(id: string): Promise<Project> {
-    settle()
-    const p = getDb().projects.find((x) => x.id === id)
-    if (!p) throw new Error('Project not found')
-    return delay(p, 150)
+    return toProject(await api<ProspectDto>(`/prospects/${id}`))
   },
 
-  async create(input: CreateProjectInput): Promise<Project> {
-    const businessName = deriveName(input.sourceUrl, input.type)
-    const now = new Date().toISOString()
-    const project: Project = {
-      id: uid('p'), name: `${businessName} ${input.type === 'instagram' ? 'website' : 'redesign'}`,
-      businessName, type: input.type, status: 'processing', sourceUrl: input.sourceUrl,
-      instagramUrl: input.instagramUrl, category: input.category, description: input.description,
-      instructions: input.instructions, assetNames: input.assetNames, createdAt: now, updatedAt: now,
+  /** Creates the prospect (with uploads) and starts its analysis. */
+  async create(input: CreateProjectInput): Promise<{ project: Project; analysisId: string }> {
+    const form = new FormData()
+    form.set('workflow', input.type === 'instagram' ? 'instagram' : 'website_redesign')
+    form.set('sourceUrl', input.sourceUrl)
+    form.set('category', input.category)
+    for (const k of ['instagramUrl', 'description', 'instructions', 'captions'] as const) {
+      const v = input[k]
+      if (v) form.set(k, v)
     }
-    getDb().projects.unshift(project)
-    addActivity('project_created', `Started "${project.name}"`)
-    save()
-    return delay(project, 500)
+    input.logo?.forEach((f) => form.append('logo', f))
+    input.images?.forEach((f) => form.append('images', f))
+    const prospect = await api<ProspectDto>('/prospects', { method: 'POST', form })
+    const { analysisId } = await api<{ analysisId: string }>(`/prospects/${prospect.id}/analyze`, { method: 'POST' })
+    return { project: toProject({ ...prospect, latestAnalysisId: analysisId, latestAnalysisStatus: 'queued' }), analysisId }
   },
 
-  async update(id: string, patch: Pick<Project, 'name' | 'businessName' | 'category'>): Promise<Project> {
-    const p = getDb().projects.find((x) => x.id === id)
-    if (!p) throw new Error('Project not found')
-    Object.assign(p, patch, { updatedAt: new Date().toISOString() })
-    save()
-    return delay(p, 300)
+  /** Starts a fresh analysis for an existing prospect (history is kept). */
+  async reanalyze(id: string): Promise<{ analysisId: string }> {
+    return api(`/prospects/${id}/analyze`, { method: 'POST' })
   },
 
-  async setStatus(id: string, status: Extract<ProjectStatus, 'approved' | 'rejected'>): Promise<Project> {
-    const p = getDb().projects.find((x) => x.id === id)
-    if (!p) throw new Error('Project not found')
-    p.status = status
-    p.updatedAt = new Date().toISOString()
-    save()
-    return delay(p, 300)
+  async update(id: string, patch: Pick<Project, 'businessName' | 'category'>): Promise<Project> {
+    return toProject(await api<ProspectDto>(`/prospects/${id}`, { method: 'PATCH', json: { businessName: patch.businessName, category: patch.category } }))
   },
 
   async remove(id: string): Promise<void> {
-    const db = getDb()
-    const p = db.projects.find((x) => x.id === id)
-    if (!p) throw new Error('Project not found')
-    db.projects = db.projects.filter((x) => x.id !== id)
-    addActivity('project_deleted', `Deleted "${p.name}"`)
-    save()
-    return delay(undefined, 300)
+    await api(`/prospects/${id}`, { method: 'DELETE' })
   },
 }

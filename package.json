@@ -1,11 +1,20 @@
 {
   "name": "aqvarion-prospectai",
   "private": true,
-  "workspaces": ["frontend"],
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
     "dev": "npm run dev -w frontend",
+    "dev:api": "npm run dev -w backend",
+    "dev:db": "npm run dev:db -w backend",
     "build": "npm run build -w frontend",
-    "lint": "npm run lint -w frontend"
+    "lint": "npm run lint -w frontend",
+    "test": "npm run test -w backend",
+    "typecheck": "npm run typecheck -w backend && npx tsc -b frontend"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

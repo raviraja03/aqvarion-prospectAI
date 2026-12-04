@@ -1,27 +1,27 @@
 import type { ActivityItem, OverviewStats, Project } from '@/types'
-import { delay, getDb, save } from '@/mocks/store'
+import { getDb } from '@/mocks/store'
+import { api } from './api'
 import { projectsApi } from './projects'
+
+const READ_KEY = 'prospectai.activity.readAt'
+
+interface ActivityDto { id: string; kind: ActivityItem['kind']; message: string; at: string }
 
 export const overviewApi = {
   async stats(): Promise<OverviewStats> {
-    await projectsApi.list() // settles pending mock generations
-    const { projects, demos } = getDb()
-    return delay({
-      totalGenerated: projects.filter((p) => p.status !== 'processing' && p.status !== 'failed').length,
-      activeProjects: projects.filter((p) => ['processing', 'ready', 'approved'].includes(p.status)).length,
-      publishedDemos: demos.filter((d) => d.status === 'active').length,
-      totalProspects: new Set(projects.map((p) => p.businessName)).size,
-    }, 250)
+    const s = await api<Omit<OverviewStats, 'publishedDemos'>>('/overview')
+    // Published demos are mock data until Phase 5.
+    return { ...s, publishedDemos: getDb().demos.filter((d) => d.status === 'active').length }
   },
   async recentProjects(): Promise<Project[]> {
     return (await projectsApi.list({ pageSize: 4 })).data
   },
   async activity(limit = 8): Promise<ActivityItem[]> {
-    return delay(getDb().activity.slice(0, limit), 200)
+    const readAt = Number(localStorage.getItem(READ_KEY) ?? 0)
+    const rows = await api<ActivityDto[]>(`/activity?limit=${limit}`)
+    return rows.map((r) => ({ ...r, read: new Date(r.at).getTime() <= readAt }))
   },
   async markAllRead(): Promise<void> {
-    getDb().activity.forEach((a) => { a.read = true })
-    save()
-    return delay(undefined, 100)
+    localStorage.setItem(READ_KEY, String(Date.now()))
   },
 }

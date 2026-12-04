@@ -47,12 +47,12 @@ export default function SettingsPage() {
         </div>
       </Card>
       <Card className="p-5">
-        <h2 className="mb-1 text-base font-semibold">Demo data</h2>
-        <p className="mb-4 text-sm text-muted">Projects and demos are mocked in your browser until the backend is connected. Reset to restore the sample data set.</p>
-        <Button variant="danger" onClick={() => setConfirmReset(true)}>Reset demo data</Button>
+        <h2 className="mb-1 text-base font-semibold">Sample demo data</h2>
+        <p className="mb-4 text-sm text-muted">Published demos are sample data stored in your browser until Phase 5. Prospects and analyses are real and stored on the server.</p>
+        <Button variant="danger" onClick={() => setConfirmReset(true)}>Reset sample demos</Button>
       </Card>
-      <ConfirmDialog open={confirmReset} onOpenChange={setConfirmReset} danger title="Reset demo data?" description="All projects, demos and activity you created in this browser will be replaced by the sample data." confirmLabel="Reset"
-        onConfirm={() => { resetDb(); qc.invalidateQueries(); setConfirmReset(false); toast.success('Demo data reset') }} />
+      <ConfirmDialog open={confirmReset} onOpenChange={setConfirmReset} danger title="Reset sample demos?" description="Published demos shown in this browser (sample data until Phase 5) will be reset. Your prospects and analyses are stored on the server and are not affected." confirmLabel="Reset"
+        onConfirm={() => { resetDb(); qc.invalidateQueries(); setConfirmReset(false); toast.success('Sample demos reset') }} />
     </div>
   )
 }

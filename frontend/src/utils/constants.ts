@@ -13,3 +13,9 @@ export const GENERATION_STAGES = [
 ] as const
 
 export const MOCK_GENERATION_MS = 10000
+
+/** Mirrors the backend's allowed website section types. */
+export const SECTION_TYPES = [
+  'hero', 'about', 'services', 'products', 'menu', 'gallery', 'portfolio', 'testimonials', 'pricing', 'team',
+  'faq', 'contact', 'location', 'booking', 'blog', 'events', 'certifications',
+] as const

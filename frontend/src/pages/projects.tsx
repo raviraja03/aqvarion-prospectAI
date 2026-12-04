@@ -55,7 +55,7 @@ export default function ProjectsPage() {
           <option value="all">All types</option><option value="instagram">Instagram → Website</option><option value="redesign">Website redesign</option>
         </Select>
         <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as ProjectFilters['status'])}>
-          <option value="all">All statuses</option><option value="processing">Processing</option><option value="ready">Ready for review</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="failed">Failed</option>
+          <option value="all">All statuses</option><option value="draft">Not analyzed</option><option value="processing">Processing</option><option value="ready">Analysis ready</option><option value="failed">Failed</option>
         </Select>
         {filtered && <Button variant="ghost" onClick={reset}>Clear filters</Button>}
       </div>

@@ -1,6 +1,7 @@
 import type { PublishedDemo } from '@/types'
-import { addActivity, delay, getDb, save } from '@/mocks/store'
+import { delay, getDb, save } from '@/mocks/store'
 
+// MOCK until Phase 5 (demo hosting).
 function sweepExpired() {
   for (const d of getDb().demos) {
     if (d.status === 'active' && new Date(d.expiresAt).getTime() < Date.now()) d.status = 'expired'
@@ -24,7 +25,6 @@ export const demosApi = {
     const d = getDb().demos.find((x) => x.id === id)
     if (!d) throw new Error('Demo not found')
     d.status = 'unpublished'
-    addActivity('demo_unpublished', `Unpublished demo for ${d.businessName}`)
     save()
     return delay(d, 300)
   },

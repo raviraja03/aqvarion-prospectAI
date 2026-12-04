@@ -2,7 +2,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { Bell, ChevronRight, LogOut, Menu, Search, UserCog } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/misc'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown'
 import { ROUTE_LABELS } from '@/routes/nav'
 import { overviewApi } from '@/services/overview'
@@ -75,7 +74,7 @@ export function Topbar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () 
     <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur sm:px-6">
       <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={onMenu}><Menu className="h-5 w-5" /></Button>
       <div className="min-w-0 flex-1"><Breadcrumb /></div>
-      <Badge tone="warning" className="hidden md:inline-flex" title="Data is mocked locally until the backend is connected">Demo data</Badge>
+      
       <button onClick={onSearch} aria-label="Search" className="hidden h-10 w-64 items-center gap-2 rounded-xl border border-border bg-surface-2/60 px-3 text-sm text-muted hover:border-brand-blue/50 cursor-pointer md:flex">
         <Search className="h-4 w-4" /> Search… <kbd className="ml-auto rounded border border-border px-1.5 text-[10px]">Ctrl K</kbd>
       </button>

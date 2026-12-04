@@ -1,0 +1,153 @@
+import bcrypt from 'bcryptjs'
+import { Router } from 'express'
+import rateLimit from 'express-rate-limit'
+import { z } from 'zod'
+import { env } from '../config/env'
+import { ProspectAsset, User, BusinessAnalysis, LeadScore } from '../models'
+import { requireAuth, requireWrite, signToken, uploads } from '../middleware'
+import { readAsset } from '../services/storage'
+import { getActivity, getOverview } from './overview.service'
+import { notFound, unauthorized } from '../utils/errors'
+import { analysisDto, assetDto, prospectDto, scoreDto } from './dto'
+import { EditResultSchema, ScoreOverrideSchema, editResult, getAnalysisBundle, listAnalyses, overrideScore, startAnalysis } from './analyses.service'
+import {
+  CreateProspectSchema, UpdateProspectSchema, addAssets, createProspect, deleteProspect, findOwned, listProspects, removeProspectAsset, updateProspect,
+  type UploadedFiles,
+} from './prospects.service'
+
+const isTest = () => env().NODE_ENV === 'test'
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10)
+
+export function buildRouter(): Router {
+  const r = Router()
+
+  // --- Auth ---
+  const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, skip: isTest,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many login attempts. Try again later.' } } })
+  r.post('/auth/login', loginLimiter, async (req, res) => {
+    const { email, password } = z.object({ email: z.email(), password: z.string().min(1).max(200) }).parse(req.body)
+    const user = await User.findOne({ where: { email: email.toLowerCase() } })
+    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH) // constant-ish time whether or not the user exists
+    if (!user || !ok || !user.isActive) throw unauthorized('Invalid email or password')
+    await user.update({ lastLoginAt: new Date() })
+    res.json({ data: { token: signToken(user), user: { id: user.id, name: user.name, email: user.email, role: user.role } } })
+  })
+  r.get('/auth/me', requireAuth, (req, res) => res.json({ data: req.user }))
+
+  // Everything below requires a signed-in user.
+  r.use(requireAuth)
+
+  // --- Prospects ---
+  const files = uploads.fields([{ name: 'logo', maxCount: 1 }, { name: 'images', maxCount: 8 }])
+
+  r.post('/prospects', requireWrite, files, async (req, res) => {
+    const input = CreateProspectSchema.parse(req.body)
+    const { prospect, assets } = await createProspect(input, (req.files ?? {}) as UploadedFiles, req.user!)
+    res.status(201).json({ data: { ...prospectDto(prospect), assets: assets.map(assetDto) } })
+  })
+
+  r.get('/overview', async (req, res) => { res.json({ data: await getOverview(req.user!) }) })
+  r.get('/activity', async (req, res) => {
+    const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(50).default(8) }).parse(req.query)
+    res.json({ data: await getActivity(req.user!, limit) })
+  })
+
+  r.get('/prospects', async (req, res) => {
+    const q = z.object({
+      q: z.string().trim().max(100).optional(), workflow: z.string().optional(), status: z.enum(['draft', 'processing', 'queued', 'running', 'completed', 'failed']).optional(),
+      page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(10),
+    }).parse(req.query)
+    const { rows, total } = await listProspects(q, req.user!)
+    res.json({
+      data: rows.map((p) => ({
+        ...prospectDto(p),
+        latestAnalysisId: (p.get('latestAnalysisId') as string | null) ?? null,
+        latestAnalysisStatus: (p.get('latestAnalysisStatus') as string | null) ?? 'draft',
+        scoreTotal: p.get('scoreTotal') === null || p.get('scoreTotal') === undefined ? null : Number(p.get('scoreTotal')),
+      })),
+      meta: { page: q.page, pageSize: q.pageSize, total },
+    })
+  })
+
+  r.get('/prospects/:id', async (req, res) => {
+    const p = await findOwned(String(req.params.id), req.user!)
+    const [assets, latest] = await Promise.all([
+      ProspectAsset.findAll({ where: { prospectId: p.id }, order: [['createdAt', 'ASC']] }),
+      BusinessAnalysis.findOne({ where: { prospectId: p.id }, order: [['createdAt', 'DESC']] }),
+    ])
+    res.json({ data: { ...prospectDto(p), assets: assets.map(assetDto), latestAnalysisId: latest?.id ?? null, latestAnalysisStatus: latest?.status ?? 'draft' } })
+  })
+
+  r.patch('/prospects/:id', requireWrite, async (req, res) => {
+    const patch = UpdateProspectSchema.parse(req.body)
+    res.json({ data: prospectDto(await updateProspect(String(req.params.id), patch, req.user!)) })
+  })
+
+  r.delete('/prospects/:id', requireWrite, async (req, res) => {
+    await deleteProspect(String(req.params.id), req.user!)
+    res.status(204).end()
+  })
+
+  r.post('/prospects/:id/assets', requireWrite, files, async (req, res) => {
+    const created = await addAssets(String(req.params.id), (req.files ?? {}) as UploadedFiles, req.user!)
+    res.status(201).json({ data: created.map(assetDto) })
+  })
+
+  r.delete('/prospects/:id/assets/:assetId', requireWrite, async (req, res) => {
+    await removeProspectAsset(String(req.params.id), String(req.params.assetId), req.user!)
+    res.status(204).end()
+  })
+
+  // --- Analyses ---
+  const aiLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, skip: isTest,
+    keyGenerator: (req) => req.user?.id ?? 'anon', message: { error: { code: 'RATE_LIMITED', message: 'Too many analysis requests. Try again later.' } } })
+  r.post('/prospects/:id/analyze', requireWrite, aiLimiter, async (req, res) => {
+    const a = await startAnalysis(String(req.params.id), req.user!)
+    res.status(202).json({ data: { analysisId: a.id, status: a.status } })
+  })
+
+  r.get('/prospects/:id/analyses', async (req, res) => {
+    const rows = await listAnalyses(String(req.params.id), req.user!)
+    res.json({ data: rows.map(({ analysis, score }) => ({ ...analysisDto(analysis), result: undefined, score: score ? { id: score.id, total: score.total, origin: score.origin } : null })) })
+  })
+
+  r.get('/analyses/:id', async (req, res) => {
+    const { analysis, prospect, assets, score } = await getAnalysisBundle(String(req.params.id), req.user!)
+    res.json({ data: { ...analysisDto(analysis), prospect: prospectDto(prospect), assets: assets.map(assetDto), score: score ? scoreDto(score) : null } })
+  })
+
+  r.patch('/analyses/:id/result', requireWrite, async (req, res) => {
+    const patch = EditResultSchema.parse(req.body)
+    const a = await editResult(String(req.params.id), patch, req.user!)
+    res.json({ data: analysisDto(a) })
+  })
+
+  r.post('/analyses/:id/score/override', requireWrite, async (req, res) => {
+    const input = ScoreOverrideSchema.parse(req.body)
+    const s = await overrideScore(String(req.params.id), input, req.user!)
+    res.status(201).json({ data: scoreDto(s) })
+  })
+
+  r.get('/analyses/:id/scores', async (req, res) => {
+    const { analysis } = await getAnalysisBundle(String(req.params.id), req.user!)
+    const rows = await LeadScore.findAll({ where: { analysisId: analysis.id }, order: [['createdAt', 'DESC']] })
+    res.json({ data: rows.map(scoreDto) })
+  })
+
+  // --- Asset files (authenticated; never served statically) ---
+  r.get('/assets/:id/file', async (req, res) => {
+    const id = String(req.params.id)
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('Asset')
+    const asset = await ProspectAsset.findByPk(id)
+    if (!asset) throw notFound('Asset')
+    await findOwned(asset.prospectId, req.user!, false).catch(() => { throw notFound('Asset') })
+    const buf = await readAsset(asset.storageKey).catch(() => { throw notFound('Asset') })
+    res.setHeader('Content-Type', asset.mimeType)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+    res.setHeader('Cache-Control', 'private, max-age=3600')
+    res.send(buf)
+  })
+
+  return r
+}

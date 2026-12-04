@@ -34,3 +34,27 @@ Backend validates env at boot with Zod and exits on missing mandatory values. Co
 | SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD | Dev/first deploy only | remove after seeding |
 
 Production: store `.env` outside the repo (`chmod 600`), loaded by PM2 `ecosystem.config.cjs`; rotate secrets on suspected exposure.
+
+## Phase 2 as implemented (`backend/.env.example` is the source of truth)
+
+Where this section differs from the planning tables above, this section wins.
+
+| Var | Default | Notes |
+|---|---|---|
+| DATABASE_URL | — (required) | PostgreSQL. `npm run dev:db` provides `postgres://postgres:postgres@localhost:54320/prospectai` |
+| JWT_SECRET | — (required, ≥32 chars) | `JWT_REFRESH_SECRET` is **not** used yet: access token only, refresh tokens deferred |
+| JWT_ACCESS_TTL | `12h` | |
+| AI_PROVIDER | `anthropic` | `mock` = canned output, development only, refused when `NODE_ENV=production` |
+| ANTHROPIC_API_KEY | — | required when `AI_PROVIDER=anthropic` (outside tests) |
+| ANTHROPIC_MODEL | `claude-opus-5-5` | one model for analysis and scoring (per-task overrides not implemented) |
+| ANTHROPIC_EFFORT | `medium` | `low`…`max` |
+| AI_MAX_OUTPUT_TOKENS | `16000` | |
+| AI_DAILY_ANALYSES_PER_USER | `30` | 429 `QUOTA_EXCEEDED` beyond this per rolling 24 h |
+| AI_MAX_IMAGES | `4` | uploaded images sent to the model |
+| FETCH_TIMEOUT_MS / FETCH_MAX_BYTES / FETCH_MAX_REDIRECTS | `10000` / `2097152` / `3` | |
+| RESPECT_ROBOTS_TXT | `true` | |
+| INSTAGRAM_PUBLIC_FETCH | `false` | when true, reads `og:` tags of public profiles only. Off by default pending a terms-of-service decision |
+| UPLOAD_DIR / UPLOAD_MAX_BYTES | `./uploads` / `5242880` | local disk. Cloudinary and Redis from the plan are **not** used in Phase 2 (in-process job queue, local storage) |
+| SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD | — | seeded on boot outside production |
+
+Frontend: `VITE_API_BASE_URL` (default `/api/v1`, proxied to `localhost:4000` by Vite in development).

@@ -8,7 +8,6 @@ import { FormField } from '@/components/common/form-field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/form-controls'
 import { useAuth } from '@/hooks/use-auth'
-import { DEMO_CREDENTIALS } from '@/services/auth'
 
 const schema = z.object({ email: z.email('Enter a valid email'), password: z.string().min(1, 'Enter your password') })
 type V = z.infer<typeof schema>
@@ -17,7 +16,7 @@ export default function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const from = (useLocation().state as { from?: string } | null)?.from ?? '/'
-  const { register, handleSubmit, setValue, formState: { errors, isSubmitting } } = useForm<V>({ resolver: zodResolver(schema), defaultValues: { email: '', password: '' } })
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<V>({ resolver: zodResolver(schema), defaultValues: { email: '', password: '' } })
   if (user) return <Navigate to={from} replace />
 
   const onSubmit = async (v: V) => {
@@ -38,11 +37,6 @@ export default function LoginPage() {
           <FormField id="password" label="Password" error={errors.password?.message}><Input id="password" type="password" autoComplete="current-password" aria-invalid={!!errors.password} {...register('password')} /></FormField>
           <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>Sign in</Button>
         </form>
-        <div className="mt-6 rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted">
-          <p className="font-medium text-foreground">Demo mode</p>
-          <p className="mt-1">Backend auth is not connected yet. Use the demo account.</p>
-          <button type="button" className="mt-2 text-brand-cyan hover:underline cursor-pointer" onClick={() => { setValue('email', DEMO_CREDENTIALS.email); setValue('password', DEMO_CREDENTIALS.password) }}>Fill demo credentials</button>
-        </div>
       </div>
     </div>
   )

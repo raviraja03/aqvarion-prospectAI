@@ -1,7 +1,8 @@
 export type ToolType = 'instagram' | 'redesign'
-export type ProjectStatus = 'processing' | 'ready' | 'approved' | 'rejected' | 'published' | 'failed'
+export type ProjectStatus = 'draft' | 'processing' | 'ready' | 'approved' | 'rejected' | 'published' | 'failed'
 export type DemoStatus = 'active' | 'expired' | 'unpublished'
 
+/** A project is a prospect plus the state of its latest analysis. */
 export interface Project {
   id: string
   name: string
@@ -14,9 +15,10 @@ export interface Project {
   description?: string
   instructions?: string
   assetNames: string[]
+  analysisId: string | null
+  score: number | null
   createdAt: string
   updatedAt: string
-  isDemoData?: boolean
 }
 
 export interface PublishedDemo {
@@ -32,7 +34,7 @@ export interface PublishedDemo {
 
 export interface ActivityItem {
   id: string
-  kind: 'project_created' | 'generation_completed' | 'demo_published' | 'demo_unpublished' | 'project_deleted'
+  kind: 'analysis_started' | 'analysis_completed' | 'analysis_failed' | 'demo_unpublished'
   message: string
   at: string
   read: boolean
@@ -42,7 +44,7 @@ export interface User {
   id: string
   name: string
   email: string
-  role: 'admin' | 'member'
+  role: 'admin' | 'member' | 'viewer'
 }
 
 export interface Paged<T> {
@@ -55,4 +57,81 @@ export interface OverviewStats {
   activeProjects: number
   publishedDemos: number
   totalProspects: number
+}
+
+// ---- Analysis (mirrors the backend API) ----
+export type Source = 'extracted' | 'user_provided' | 'inferred' | 'unknown'
+export type AnalysisStatus = 'queued' | 'running' | 'completed' | 'failed'
+
+export interface Offering { name: string; description: string | null }
+
+export interface AnalysisResult {
+  businessName: string | null
+  businessCategory: string | null
+  businessDescription: string | null
+  targetAudience: string | null
+  services: Offering[]
+  products: Offering[]
+  brandTone: string | null
+  brandColors: string[]
+  visualStyle: string | null
+  websiteRequirements: string[]
+  recommendedSections: string[]
+  extractedContent: { headings: string[]; keyPhrases: string[]; captions: string[]; callsToAction: string[] }
+  missingInformation: string[]
+  confidenceScore: number
+}
+export type EditableKey =
+  | 'businessName' | 'businessCategory' | 'businessDescription' | 'targetAudience' | 'services' | 'products' | 'brandTone'
+  | 'brandColors' | 'visualStyle' | 'websiteRequirements' | 'recommendedSections' | 'missingInformation'
+export type EditPatch = Partial<Pick<AnalysisResult, EditableKey>>
+export type FieldSources = Record<string, Source>
+
+export interface AuditFinding { id: string; severity: 'high' | 'medium' | 'low'; evidence: string; basis: 'measured' | 'heuristic' }
+
+export interface ScoreDimension { score: number; max: number; reasoning?: string }
+export interface Score {
+  id: string
+  total: number
+  origin: 'ai' | 'manual'
+  dimensions: Record<'businessActivity' | 'socialPresence' | 'websiteRequirement' | 'websiteQualityGap' | 'commercialPotential', ScoreDimension>
+  recommendedApproach: string | null
+  adjustmentNote: string | null
+  isEstimate: boolean
+  createdAt: string
+}
+
+export interface AssetInfo { id: string; kind: string; name: string; mimeType: string; bytes: number; url: string }
+
+export interface Analysis {
+  id: string
+  prospectId: string
+  workflow: 'instagram' | 'website_redesign'
+  status: AnalysisStatus
+  result: AnalysisResult | null
+  fieldSources: FieldSources | null
+  audit: AuditFinding[]
+  warnings: string[]
+  confidence: number | null
+  edited: boolean
+  error: { code: string; message: string } | null
+  attempts: number
+  createdAt: string
+  finishedAt: string | null
+  prospect: {
+    id: string; displayName: string; businessName: string | null; instagramUrl: string | null; websiteUrl: string | null
+    category: string | null; details: { description?: string; instructions?: string; captions?: string }
+  }
+  assets: AssetInfo[]
+  score: Score | null
+}
+
+export interface AnalysisSummary {
+  id: string
+  status: AnalysisStatus
+  createdAt: string
+  edited: boolean
+  confidence: number | null
+  error: { code: string; message: string } | null
+  score: { id: string; total: number; origin: 'ai' | 'manual' } | null
 }

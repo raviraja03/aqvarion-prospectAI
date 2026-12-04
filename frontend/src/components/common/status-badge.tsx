@@ -2,8 +2,9 @@ import { Badge } from '@/components/ui/misc'
 import type { DemoStatus, ProjectStatus, ToolType } from '@/types'
 
 const PROJECT: Record<ProjectStatus, { label: string; tone: React.ComponentProps<typeof Badge>['tone'] }> = {
+  draft: { label: 'Not analyzed', tone: 'neutral' },
   processing: { label: 'Processing', tone: 'blue' },
-  ready: { label: 'Ready for review', tone: 'cyan' },
+  ready: { label: 'Analysis ready', tone: 'cyan' },
   approved: { label: 'Approved', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
   published: { label: 'Published', tone: 'violet' },
