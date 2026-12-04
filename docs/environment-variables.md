@@ -1,0 +1,36 @@
+# Environment Variables
+
+Backend validates env at boot with Zod and exits on missing mandatory values. Commit only `.env.example` files with placeholders. **Backend secrets never go in frontend env files** — anything prefixed `VITE_` is shipped to the browser.
+
+## Frontend (`frontend/.env`)
+| Var | Req | Notes |
+|---|---|---|
+| VITE_API_BASE_URL | Mandatory | e.g. `http://localhost:4000/api/v1` |
+| VITE_DEMO_BASE_URL | Optional | for displaying demo links; defaults to current origin |
+
+## Backend (`backend/.env`)
+| Var | Req | Default / notes |
+|---|---|---|
+| NODE_ENV | Mandatory | `development`/`production`/`test` |
+| PORT | Optional | `4000` |
+| DATABASE_URL | Mandatory | `postgres://user:pass@host:5432/prospectai` (alt: `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`) |
+| DB_SSL | Optional | `false` |
+| JWT_SECRET | Mandatory | ≥32 random chars |
+| JWT_REFRESH_SECRET | Mandatory | different from JWT_SECRET |
+| JWT_ACCESS_TTL / JWT_REFRESH_TTL | Optional | `15m` / `7d` |
+| FRONTEND_URL | Mandatory | used for links/cookies |
+| DEMO_BASE_URL | Mandatory (Phase 5) | public demo origin |
+| CORS_ORIGIN | Mandatory | comma-separated allowlist |
+| LOG_LEVEL | Optional | `info` |
+| ANTHROPIC_API_KEY | Mandatory (Phase 2) | production API key, not a Pro subscription |
+| ANTHROPIC_MODEL | Mandatory (Phase 2) | default model ID; confirm from Anthropic docs |
+| ANTHROPIC_MODEL_ANALYSIS / _CONTENT / _DESIGN / _SCORING | Optional | per-task override |
+| AI_DAILY_LIMIT_PER_USER | Optional | `25` |
+| AI_MONTHLY_BUDGET_USD | Optional | hard stop |
+| CLOUDINARY_CLOUD_NAME / _API_KEY / _API_SECRET | Mandatory (Phase 2) | uploads |
+| REDIS_URL | Mandatory (Phase 2/3) | `redis://localhost:6379` |
+| DEMO_DEFAULT_EXPIRY_DAYS | Optional | `14` |
+| FETCH_TIMEOUT_MS / FETCH_MAX_BYTES | Optional | `10000` / `2097152` |
+| SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD | Dev/first deploy only | remove after seeding |
+
+Production: store `.env` outside the repo (`chmod 600`), loaded by PM2 `ecosystem.config.cjs`; rotate secrets on suspected exposure.
