@@ -1,6 +1,6 @@
 import { Op, Transaction } from 'sequelize'
 import { z } from 'zod'
-import { SECTION_TYPES, SiteConfigSchema, TEMPLATE_IDS, assetIdsOf, templateList, type SiteConfig } from '@prospectai/shared'
+import { TEMPLATE_IDS, templateList, type SiteConfig } from '@prospectai/shared'
 import { env } from '../config/env'
 import { db } from '../db/sequelize'
 import { isRegenerable } from '../ai/site-schemas'
@@ -8,7 +8,6 @@ import type { AuthUser } from '../middleware'
 import { BusinessAnalysis, ProspectAsset, WebsiteGeneration, WebsiteVersion, type RegenScope, type VersionSource } from '../models'
 import { enqueueVersion, sourceTextOf } from '../services/generation-pipeline'
 import { buildFacts } from '../ai/site-prompts'
-import { diffEditKeys, stable } from '../services/site-assembler'
 import { buildQualityReport } from '../services/site-quality'
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../utils/errors'
 import { findOwned } from './prospects.service'
@@ -109,44 +108,7 @@ export async function regenerate(generationId: string, input: z.infer<typeof Reg
   return { generation, version }
 }
 
-// ---------------- manual edits (no AI) ----------------
-
-const rec = z.record(z.string(), z.unknown())
-export const ConfigPatchSchema = z.object({
-  baseVersionId: z.string().regex(UUID).optional(),
-  sections: z.array(z.object({
-    type: z.enum(SECTION_TYPES), visible: z.boolean().optional(), variant: z.string().max(30).optional(), navLabel: z.string().max(40).optional(), content: rec.optional(),
-  }).strict()).max(SECTION_TYPES.length).optional(),
-  order: z.array(z.enum(SECTION_TYPES)).max(SECTION_TYPES.length).optional(),
-  business: rec.optional(), theme: rec.optional(), seo: rec.optional(), footer: rec.optional(), nav: rec.optional(), contact: rec.optional(),
-}).strict()
-export type ConfigPatch = z.infer<typeof ConfigPatchSchema>
-
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-/** One level of recursion is enough for theme.palette; arrays and scalars replace. */
-function mergeObj(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...base }
-  for (const [k, v] of Object.entries(patch)) out[k] = isObj(v) && isObj(base[k]) ? { ...(base[k] as object), ...v } : v
-  return out
-}
-
-export function applyPatch(prev: SiteConfig, p: ConfigPatch): unknown {
-  const next = JSON.parse(JSON.stringify(prev)) as Record<string, any>
-  for (const k of ['business', 'theme', 'seo', 'footer', 'nav', 'contact'] as const) if (p[k]) next[k] = mergeObj(next[k], p[k]!)
-  for (const s of p.sections ?? []) {
-    const target = (next.sections as any[]).find((x) => x.type === s.type)
-    if (!target) throw badRequest('VALIDATION_ERROR', `Section "${s.type}" does not exist in this website`, [{ path: 'sections', message: `Unknown section ${s.type}` }])
-    if (s.visible !== undefined) target.visible = s.visible
-    if (s.variant !== undefined) target.variant = s.variant
-    if (s.navLabel !== undefined) target.navLabel = s.navLabel
-    if (s.content) target.content = { ...target.content, ...s.content }
-  }
-  if (p.order) {
-    const rank = new Map(p.order.map((t, i) => [t as string, i]))
-    next.sections = [...(next.sections as any[])].sort((a, b) => (rank.get(a.type) ?? 99) - (rank.get(b.type) ?? 99))
-  }
-  return next
-}
+// ---------------- review: approve / reject (there is deliberately no manual editing) ----------------
 
 async function sourceTextFor(generation: WebsiteGeneration, config: SiteConfig) {
   const analysis = await BusinessAnalysis.findByPk(generation.analysisId)
@@ -158,49 +120,62 @@ async function sourceTextFor(generation: WebsiteGeneration, config: SiteConfig) 
   return sourceTextOf(facts, prospect, config.contact)
 }
 
-async function saveManualVersion(generation: WebsiteGeneration, parent: WebsiteVersion, config: SiteConfig, userEdits: string[], source: 'edit' | 'restore', scope: Record<string, unknown>, user: AuthUser) {
+
+export const ReviewSchema = z.object({
+  versionId: z.string().regex(UUID).optional(),
+  reason: z.string().trim().max(500).optional(),
+  /** Measured by the preview in the browser (layout, images, links, console errors). */
+  liveChecks: z.object({
+    width: z.number().int().min(0).max(5000).optional(),
+    overflowX: z.boolean(), brokenImages: z.number().int().min(0).max(1000), brokenLinks: z.number().int().min(0).max(1000), errors: z.number().int().min(0).max(1000),
+  }).strict().optional(),
+}).strict()
+
+async function reviewable(generationId: string, versionId: string | undefined, user: AuthUser) {
+  writable(user)
+  const { generation, prospect } = await loadGeneration(generationId, user)
+  await assertNotBusy(generation.id)
+  const id = versionId ?? generation.currentVersionId
+  if (!id || id !== generation.currentVersionId) throw conflict('NOT_CURRENT_VERSION', 'Only the current version can be reviewed')
+  const version = (await WebsiteVersion.findByPk(id))!
+  if (version.status !== 'ready' || !version.config) throw conflict('VERSION_NOT_READY', 'Only a completed website can be reviewed')
+  return { generation, prospect, version }
+}
+
+export async function approveVersion(generationId: string, input: z.infer<typeof ReviewSchema>, user: AuthUser) {
+  const { generation, prospect, version } = await reviewable(generationId, input.versionId, user)
+  if (version.approvalStatus === 'approved') throw conflict('ALREADY_APPROVED', 'This version is already approved')
+  if (version.approvalStatus === 'rejected') throw conflict('VERSION_REJECTED', 'This version was rejected. Regenerate the website to get a new version to review.')
+  // Re-validate against the saved analysis at approval time; never trust a stale report.
   const assets = await ProspectAsset.findAll({ where: { prospectId: generation.prospectId }, attributes: ['id'] })
-  const owned = new Set(assets.map((a) => a.id))
-  const bad = assetIdsOf(config).filter((id) => !owned.has(id))
-  if (bad.length) throw badRequest('INVALID_ASSET', 'One or more images do not belong to this prospect', bad.map((id) => ({ path: 'images', message: `Unknown asset ${id}` })))
-  const report = buildQualityReport(config, { sourceText: await sourceTextFor(generation, config), userEdits, assetIds: owned })
-  return db().transaction(async (transaction) => {
-    const version = await WebsiteVersion.create({
-      generationId: generation.id, versionNumber: await nextVersionNumber(generation.id, transaction), analysisId: generation.analysisId,
-      parentVersionId: parent.id, createdBy: user.id, templateId: config.templateId, source, scope, status: 'ready', config, userEdits,
-      qualityReport: report, aiMetadata: {}, warnings: [],
-    }, { transaction })
-    await generation.update({ currentVersionId: version.id, templateId: config.templateId, status: 'ready' }, { transaction })
-    return version
+  const report = buildQualityReport(version.config!, { sourceText: await sourceTextFor(generation, version.config!), userEdits: version.userEdits, assetIds: new Set(assets.map((a) => a.id)) })
+  const live = input.liveChecks
+  const liveBad = !!live && (live.overflowX || live.brokenImages > 0 || live.brokenLinks > 0 || live.errors > 0)
+  if (report.requiresRegeneration || liveBad) {
+    await version.update({ qualityReport: report, liveChecks: live ?? null })
+    throw conflict('QUALITY_BLOCKED', 'This website has critical quality issues and must be regenerated before approval', {
+      failed: report.checks.filter((c) => c.status === 'fail').map((c) => c.id), live: liveBad ? live : undefined,
+    })
+  }
+  const now = new Date()
+  await db().transaction(async (transaction) => {
+    await version.update({ approvalStatus: 'approved', approvedAt: now, approvedBy: user.id, rejectedAt: null, rejectedBy: null, rejectionReason: null, qualityReport: report, liveChecks: live ?? null }, { transaction })
+    await generation.update({ approvedVersionId: version.id, approvedAt: now }, { transaction })
+    await prospect.update({ pipelineStage: 'ready_to_publish' }, { transaction })
   })
+  return version
 }
 
-export async function editConfig(generationId: string, patch: ConfigPatch, user: AuthUser) {
-  writable(user)
-  const { generation } = await loadGeneration(generationId, user)
-  if (!generation.currentVersionId) throw conflict('NOTHING_TO_EDIT', 'This website has no completed version yet')
-  if (patch.baseVersionId && patch.baseVersionId !== generation.currentVersionId) throw conflict('STALE_VERSION', 'The website changed since you loaded it. Reload and try again.', { currentVersionId: generation.currentVersionId })
-  await assertNotBusy(generation.id)
-  const parent = (await WebsiteVersion.findByPk(generation.currentVersionId))!
-  const prev = parent.config!
-  const merged = SiteConfigSchema.parse(applyPatch(prev, patch)) // throws ZodError -> 400 with field paths
-  const keys = diffEditKeys(prev, merged)
-  const contactChanged = stable(prev.contact) !== stable(merged.contact)
-  if (keys.length === 0 && !contactChanged) throw badRequest('NO_CHANGES', 'Nothing changed')
-  return saveManualVersion(generation, parent, merged, [...new Set([...parent.userEdits, ...keys])], 'edit', { changed: keys, contact: contactChanged }, user)
-}
-
-export async function restoreVersion(generationId: string, versionId: string, user: AuthUser) {
-  writable(user)
-  const { generation } = await loadGeneration(generationId, user)
-  if (!UUID.test(versionId)) throw notFound('Version')
-  const target = await WebsiteVersion.findOne({ where: { id: versionId, generationId: generation.id } })
-  if (!target) throw notFound('Version')
-  if (target.status !== 'ready' || !target.config) throw conflict('VERSION_NOT_READY', 'Only completed versions can be restored')
-  if (!generation.currentVersionId) throw conflict('NOTHING_TO_EDIT', 'This website has no completed version yet')
-  await assertNotBusy(generation.id)
-  const parent = (await WebsiteVersion.findByPk(generation.currentVersionId))!
-  return saveManualVersion(generation, parent, target.config, target.userEdits, 'restore', { restoredFrom: target.id, restoredNumber: target.versionNumber }, user)
+export async function rejectVersion(generationId: string, input: z.infer<typeof ReviewSchema>, user: AuthUser) {
+  const { generation, prospect, version } = await reviewable(generationId, input.versionId, user)
+  if (version.approvalStatus === 'rejected') throw conflict('ALREADY_REJECTED', 'This version is already rejected')
+  const wasApproved = generation.approvedVersionId === version.id
+  await db().transaction(async (transaction) => {
+    await version.update({ approvalStatus: 'rejected', rejectedAt: new Date(), rejectedBy: user.id, rejectionReason: input.reason || null }, { transaction })
+    if (wasApproved) await generation.update({ approvedVersionId: null, approvedAt: null }, { transaction })
+    if (prospect.pipelineStage === 'ready_to_publish') await prospect.update({ pipelineStage: 'generated' }, { transaction })
+  })
+  return version
 }
 
 // ---------------- reads ----------------

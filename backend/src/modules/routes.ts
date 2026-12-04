@@ -7,7 +7,7 @@ import { ProspectAsset, User, BusinessAnalysis, LeadScore } from '../models'
 import { requireAuth, requireWrite, signToken, uploads } from '../middleware'
 import { readAsset } from '../services/storage'
 import { getActivity, getOverview } from './overview.service'
-import { ConfigPatchSchema, RegenerateSchema, editConfig, getGenerationBundle, getVersion, listForProspect, regenerate, restoreVersion, startGeneration, templatesDto } from './generations.service'
+import { RegenerateSchema, ReviewSchema, approveVersion, getGenerationBundle, getVersion, listForProspect, regenerate, rejectVersion, startGeneration, templatesDto } from './generations.service'
 import { generationDto, versionDto, versionSummaryDto } from './generations.dto'
 import { importStockPhoto, searchStock, stockEnabled } from '../services/stock'
 import { notFound, unauthorized } from '../utils/errors'
@@ -169,13 +169,14 @@ export function buildRouter(): Router {
     res.status(202).json({ data: { generationId: generation.id, versionId: version.id, status: version.status } })
   })
 
-  r.patch('/generations/:id/config', requireWrite, async (req, res) => {
-    const v = await editConfig(String(req.params.id), ConfigPatchSchema.parse(req.body), req.user!)
-    res.status(201).json({ data: versionDto(v) })
+  r.post('/generations/:id/approve', requireWrite, async (req, res) => {
+    const v = await approveVersion(String(req.params.id), ReviewSchema.parse(req.body ?? {}), req.user!)
+    res.json({ data: versionDto(v) })
   })
 
-  r.post('/generations/:id/versions/:versionId/restore', requireWrite, async (req, res) => {
-    res.status(201).json({ data: versionDto(await restoreVersion(String(req.params.id), String(req.params.versionId), req.user!)) })
+  r.post('/generations/:id/reject', requireWrite, async (req, res) => {
+    const v = await rejectVersion(String(req.params.id), ReviewSchema.parse(req.body ?? {}), req.user!)
+    res.json({ data: versionDto(v) })
   })
 
   // Optional licensed stock photos (only when configured)

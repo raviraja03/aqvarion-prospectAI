@@ -14,7 +14,7 @@ export default function GenerationPage() {
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
         <Link to={data ? `/analyses/${data.analysisId}` : '/projects'}><ArrowLeft className="h-4 w-4" />Back to analysis</Link>
       </Button>
-      <PageHeader title={data ? `${data.prospect.displayName} — website` : 'Website'} description="Preview, refine and regenerate the generated website. Every version is kept." />
+      <PageHeader title={data ? `${data.prospect.displayName} — website` : 'Website'} description="Review the automatically generated website, then approve or reject it. Every version is kept." />
       <GenerationView generationId={id} />
     </div>
   )

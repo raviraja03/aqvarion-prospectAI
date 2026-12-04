@@ -10,8 +10,6 @@ All routes are under `/api/v1`, require a bearer token, and follow the Phase 2 r
 | `GET /generations/:id` | Generation, current version (config, quality report, warnings), version summaries, prospect assets. Poll while `busy`. |
 | `GET /generations/:id/versions/:versionId` | One full version. |
 | `POST /generations/:id/regenerate` | `{ scope: website\|copy\|hero\|section\|theme, section?, templateId?, preserveEdits? }` → 202. |
-| `PATCH /generations/:id/config` | Manual edit (no AI). Partial patch of `sections[]` (`visible`, `variant`, `navLabel`, `content`), `order`, `business`, `theme`, `seo`, `footer`, `nav`, `contact`; optional `baseVersionId`. Validated against the strict schema → 201 new version. Errors: 400 (field paths), `NO_CHANGES`, `INVALID_ASSET`, 409 `STALE_VERSION`. |
-| `POST /generations/:id/versions/:versionId/restore` | Restores an older ready version as a new version (201). |
 | `GET /stock/search?q=` | `{ enabled, photos }`; disabled unless `STOCK_PROVIDER=unsplash`. |
 | `POST /prospects/:id/assets/stock` | `{ photoId }` imports a stock photo (credit stored on the asset). |
 
@@ -21,8 +19,8 @@ analysis (saved) → category/template selection (intake category → keywords �
 ## SiteConfig (`packages/shared/src/site-config.ts`)
 Strict zod schema shared by backend (validation), database (JSONB) and renderer. No markup characters, links limited to `#anchor`, `mailto:`, `tel:`, `http(s)`; images only by prospect asset id; colours hex; fonts/variants from allowlists. Invariants: unique sections, visible hero, testimonials only with real items, location only with a verified address. AI never emits HTML, CSS or JS, and never writes contact details or testimonials.
 
-## Regeneration & edits
-Every action creates a new version (`website_versions`, numbered per generation). Keys a person changed (`hero.heading`, `seo.title`, `layout`, `theme`, …) are recorded in `user_edits` and re-applied on later regenerations unless `preserveEdits:false`. Contact details always carry over. A failed regeneration leaves the previous version live.
+## Regeneration
+Every regeneration creates a new immutable version; earlier versions stay available. There is deliberately **no manual editing** (see Phase 4); the earlier edit/restore endpoints were removed. A failed regeneration leaves the previous version live.
 
 ## Rendering isolation
 The renderer (`frontend/src/site/`, entry `site.html`) runs in `<iframe sandbox="allow-scripts allow-popups …">` without `allow-same-origin`: opaque origin, no access to app storage/cookies/DOM. The host posts the config and image data-URLs; the frame re-validates both. **Deployment note:** because the frame has an opaque origin, `/site.html` and `/assets/*` must be served with `Access-Control-Allow-Origin: *` (Vite dev/preview are configured for this).

@@ -33,4 +33,7 @@ npm run typecheck     # backend tsc + frontend tsc -b
 ```
 
 ## Phase 3 – website generation
-After an analysis completes, **Generate Website** builds a validated, template-based website (7 categories), previewed in a sandboxed iframe with device toggle, quality report, section controls, content/contact editing, image replacement, regeneration (website / copy / hero / section / theme) and version history. See [docs/api-phase3.md](docs/api-phase3.md) and [docs/testing-phase3.md](docs/testing-phase3.md). Demo data: `npx tsx backend/scripts/seed-demos.ts`.
+After an analysis completes, **Generate Website** builds a validated, template-based website (7 categories) from the verified facts, previewed in a sandboxed iframe. See [docs/api-phase3.md](docs/api-phase3.md) and [docs/testing-phase3.md](docs/testing-phase3.md). Demo data: `npx tsx backend/scripts/seed-demos.ts`.
+
+## Phase 4 – preview, quality validation and approval
+The generated site is reviewed, never hand-edited: desktop/tablet/mobile/full-screen preview, a quality report (server checks plus layout, image, link and console checks measured in the browser), **Approve** (project becomes Ready to Publish) or **Reject**, and a one-click **Regenerate website** that keeps every earlier version. See [docs/phase4.md](docs/phase4.md).

@@ -244,7 +244,7 @@ export async function processVersion(versionId: string): Promise<void> {
           },
         }, { transaction })
         await generation.update({ status: 'ready', templateId: config.templateId, currentVersionId: version.id, errorCode: null, errorMessage: null }, { transaction })
-        if (['new', 'analyzed'].includes(prospect.pipelineStage)) await prospect.update({ pipelineStage: 'generated' }, { transaction })
+        if (['new', 'analyzed', 'ready_to_publish'].includes(prospect.pipelineStage)) await prospect.update({ pipelineStage: 'generated' }, { transaction })
       })
       return
     } catch (err) {

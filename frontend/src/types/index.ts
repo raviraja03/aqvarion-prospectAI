@@ -147,10 +147,12 @@ export interface TemplateInfo {
   sections: string[]
 }
 export interface QualityCheck { id: string; label: string; status: 'pass' | 'warn' | 'fail'; detail?: string }
-export interface QualityReport { score: number; checks: QualityCheck[]; summary: { pass: number; warn: number; fail: number }; generatedAt: string }
+export interface LiveChecks { width?: number; overflowX: boolean; brokenImages: number; brokenLinks: number; errors: number }
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
+export interface QualityReport { requiresRegeneration: boolean; score: number; checks: QualityCheck[]; summary: { pass: number; warn: number; fail: number }; generatedAt: string }
 export interface VersionSummary {
   id: string; number: number; source: string; scope: Record<string, unknown>; status: VersionStatus; templateId: string
-  edited: boolean; createdAt: string; error: { code: string; message: string } | null
+  edited: boolean; approval: ApprovalStatus; approvedAt: string | null; rejectedAt: string | null; createdAt: string; error: { code: string; message: string } | null
 }
 export interface WebsiteVersion extends VersionSummary {
   config: import('@prospectai/shared').SiteConfig | null
@@ -160,13 +162,15 @@ export interface WebsiteVersion extends VersionSummary {
   attempts: number
   ai: Record<string, unknown> | null
   parentVersionId: string | null
+  rejectionReason: string | null
+  liveChecks: LiveChecks | null
 }
 export interface Generation {
   id: string; prospectId: string; analysisId: string; templateId: string; status: GenerationStatus; currentVersionId: string | null
+  approvedVersionId: string | null; approvedAt: string | null; publishable: boolean
   error: { code: string; message: string } | null; busy: boolean; createdAt: string; updatedAt: string
   currentVersion: WebsiteVersion | null
   versions: VersionSummary[]
   prospect: { id: string; displayName: string }
   assets: AssetInfo[]
 }
-export interface StockPhoto { id: string; thumbUrl: string; alt: string; photographer: string; photographerUrl: string | null; pageUrl: string | null }

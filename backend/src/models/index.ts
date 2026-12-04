@@ -160,6 +160,8 @@ export class WebsiteGeneration extends Model {
   @Column({ type: DataType.STRING, field: 'template_id' }) declare templateId: string
   @Default('queued') @Column(DataType.STRING) declare status: GenerationStatus
   @AllowNull @Column({ type: DataType.UUID, field: 'current_version_id' }) declare currentVersionId: string | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'approved_version_id' }) declare approvedVersionId: string | null
+  @AllowNull @Column({ type: DataType.DATE, field: 'approved_at' }) declare approvedAt: Date | null
   @AllowNull @Column({ type: DataType.STRING, field: 'error_code' }) declare errorCode: string | null
   @AllowNull @Column({ type: DataType.TEXT, field: 'error_message' }) declare errorMessage: string | null
   @CreatedAt declare createdAt: Date
@@ -197,6 +199,13 @@ export class WebsiteVersion extends Model {
   @AllowNull @Column({ type: DataType.STRING, field: 'error_code' }) declare errorCode: string | null
   @AllowNull @Column({ type: DataType.TEXT, field: 'error_message' }) declare errorMessage: string | null
   @Default(0) @Column(DataType.INTEGER) declare attempts: number
+  @Default('pending') @Column({ type: DataType.STRING, field: 'approval_status' }) declare approvalStatus: 'pending' | 'approved' | 'rejected'
+  @AllowNull @Column({ type: DataType.DATE, field: 'approved_at' }) declare approvedAt: Date | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'approved_by' }) declare approvedBy: string | null
+  @AllowNull @Column({ type: DataType.DATE, field: 'rejected_at' }) declare rejectedAt: Date | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'rejected_by' }) declare rejectedBy: string | null
+  @AllowNull @Column({ type: DataType.TEXT, field: 'rejection_reason' }) declare rejectionReason: string | null
+  @AllowNull @Column({ type: DataType.JSONB, field: 'live_checks' }) declare liveChecks: unknown
   @CreatedAt declare createdAt: Date
   @UpdatedAt declare updatedAt: Date
 }

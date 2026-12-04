@@ -9,6 +9,8 @@ export interface QualityReport {
   score: number
   summary: { pass: number; warn: number; fail: number }
   checks: QualityCheck[]
+  /** True when a critical check failed: the version cannot be approved and should be regenerated. */
+  requiresRegeneration: boolean
   generatedAt: string
 }
 
@@ -83,6 +85,22 @@ export function buildQualityReport(cfg: SiteConfig, ctx: { sourceText: string; u
   const testi = sectionByType(cfg, 'testimonials')
   add('testimonials', 'No testimonials unless supplied by a person', !testi?.visible || testi.content.items.length > 0 ? 'pass' : 'fail')
 
+  // Required information, empty sections and metadata.
+  const empties: string[] = []
+  for (const sec of visibleSections(cfg)) {
+    const c = sec.content as Record<string, unknown>
+    if ((sec.type === 'services' || sec.type === 'products' || sec.type === 'why' || sec.type === 'testimonials') && Array.isArray(c.items) && c.items.length === 0) empties.push(sec.type)
+    if ((sec.type === 'gallery' || sec.type === 'featured') && Array.isArray(c.images) && c.images.length === 0) empties.push(sec.type)
+    if (sec.type === 'about' && Array.isArray(c.paragraphs) && c.paragraphs.length === 0) empties.push(sec.type)
+  }
+  add('empty-sections', 'No empty sections are shown', empties.length === 0 ? 'pass' : 'fail', empties.length ? `Empty: ${empties.join(', ')}` : undefined)
+  const contactable = !!(cfg.contact.email || cfg.contact.phone || cfg.contact.address || cfg.business.instagramUrl || cfg.business.websiteUrl)
+  add('contact-info', 'At least one verified way to contact the business', contactable ? 'pass' : 'warn', contactable ? undefined : 'No verified contact channel is known, so the contact section is omitted')
+  const hasBody = visibleSections(cfg).some((x) => x.type === 'about' || x.type === 'services' || x.type === 'products')
+  add('required-info', 'Enough business information for real content', hasBody ? 'pass' : 'warn', hasBody ? undefined : 'No description, services or products were found. Update the analysis and regenerate.')
+  const metaOk = !!(cfg.business.name.trim() && cfg.seo.title.trim() && cfg.seo.description.trim() && cfg.seo.lang)
+  add('metadata', 'Page title, description and language are set', metaOk ? 'pass' : 'fail')
+
   const summary = { pass: checks.filter((c) => c.status === 'pass').length, warn: checks.filter((c) => c.status === 'warn').length, fail: checks.filter((c) => c.status === 'fail').length }
-  return { score: Math.max(0, 100 - summary.fail * 20 - summary.warn * 5), summary, checks, generatedAt: new Date().toISOString() }
+  return { score: Math.max(0, 100 - summary.fail * 20 - summary.warn * 5), summary, checks, requiresRegeneration: summary.fail > 0, generatedAt: new Date().toISOString() }
 }

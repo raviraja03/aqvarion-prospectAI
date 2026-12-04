@@ -178,7 +178,7 @@ describe('AI failures', () => {
   })
 })
 
-describe('regeneration (versions, scopes, preserved edits)', () => {
+describe('regeneration (versions and scopes)', () => {
   const regen = async (id: string, body: Record<string, unknown>) => {
     const r = await api.post(`/generations/${id}/regenerate`).send(body)
     await jobs.idle()
@@ -224,23 +224,6 @@ describe('regeneration (versions, scopes, preserved edits)', () => {
     expect(g.versions.map((v) => v.source)).toEqual(['regenerate_section', 'regenerate_hero', 'generate'])
   })
 
-  it('preserves user-approved edits across a full regeneration, and can switch template', async () => {
-    const { a } = await analysed()
-    const g1 = await generate(a.id)
-    const edit = await api.patch(`/generations/${g1.id}/config`).send({ sections: [{ type: 'hero', content: { heading: 'Our own heading' } }], seo: { title: 'Custom SEO title' } })
-    expect(edit.status, JSON.stringify(edit.body).slice(0, 300)).toBe(201)
-    await regen(g1.id, { scope: 'website' })
-    let g = await fresh(g1.id)
-    expect(hero(g.currentVersion.config).heading).toBe('Our own heading')
-    expect(g.currentVersion.config.seo.title).toBe('Custom SEO title')
-    expect(g.currentVersion.userEdits).toEqual(expect.arrayContaining(['hero.heading', 'seo.title']))
-    // the model is free to rewrite what the user did not touch; edits can be discarded explicitly
-    await regen(g1.id, { scope: 'website', templateId: 'travel-v1', preserveEdits: false })
-    g = await fresh(g1.id)
-    expect(g.currentVersion.config.templateId).toBe('travel-v1')
-    expect(hero(g.currentVersion.config).heading).not.toBe('Our own heading')
-  })
-
   it('refuses a second job while one is running', async () => {
     const { a } = await analysed()
     const g1 = await generate(a.id)
@@ -248,7 +231,7 @@ describe('regeneration (versions, scopes, preserved edits)', () => {
     await WebsiteVersion.create({ generationId: g1.id, versionNumber: 2, analysisId: a.id, parentVersionId: row!.id, createdBy: h.userId, templateId: 'restaurant-v1', source: 'regenerate_copy', scope: { kind: 'copy' }, status: 'generating', userEdits: [] })
     expect((await api.post(`/generations/${g1.id}/regenerate`).send({ scope: 'copy' })).status).toBe(409)
     expect((await api.post(`/analyses/${a.id}/generate`).send({})).status).toBe(409)
-    expect((await api.patch(`/generations/${g1.id}/config`).send({ seo: { title: 'x' } })).status).toBe(409)
+    expect((await api.post(`/generations/${g1.id}/approve`).send({})).status).toBe(409)
   })
 
   it('recovers versions interrupted by a restart', async () => {
@@ -261,62 +244,116 @@ describe('regeneration (versions, scopes, preserved edits)', () => {
   })
 })
 
-describe('manual edits, restore and version history', () => {
-  it('applies a validated patch as a new immutable version', async () => {
+describe('review: approve, reject, regenerate (no manual editing)', () => {
+  const live = { overflowX: false, brokenImages: 0, brokenLinks: 0, errors: 0 }
+  it('exposes no manual editing or restore endpoints', async () => {
     const { a } = await analysed()
-    const g1 = await generate(a.id)
-    const res = await api.patch(`/generations/${g1.id}/config`).send({ baseVersionId: g1.currentVersion.id, theme: { palette: { primary: '#0A5C36' } }, sections: [{ type: 'services', visible: false }] })
-    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(201)
-    const g2 = (await api.get(`/generations/${g1.id}`)).body.data
-    expect(g2.currentVersion.number).toBe(2)
-    expect(g2.currentVersion.config.theme.palette.primary).toBe('#0A5C36')
-    expect(g2.currentVersion.userEdits).toEqual(expect.arrayContaining(['theme', 'layout']))
-    const old = (await api.get(`/generations/${g1.id}/versions/${g1.currentVersion.id}`)).body.data
-    expect(old.config.theme.palette.primary).not.toBe('#0A5C36') // history is immutable
+    const g = await generate(a.id)
+    expect((await api.patch(`/generations/${g.id}/config`).send({ seo: { title: 'x' } })).status).toBe(404)
+    expect((await api.post(`/generations/${g.id}/versions/${g.currentVersion.id}/restore`).send({})).status).toBe(404)
   })
 
-  it('validates edits: markup, unsafe links, unknown keys, no-ops, stale base, foreign images', async () => {
+  it('a new version starts pending and carries a quality report that does not require regeneration', async () => {
     const { a } = await analysed()
-    const g1 = await generate(a.id)
-    const patch = (b: unknown) => api.patch(`/generations/${g1.id}/config`).send(b as object)
-    expect((await patch({ sections: [{ type: 'hero', content: { heading: '<script>alert(1)</script>' } }] })).status).toBe(400)
-    expect((await patch({ sections: [{ type: 'hero', content: { primaryCta: { label: 'Go', href: 'javascript:alert(1)' } } }] })).status).toBe(400)
-    expect((await patch({ theme: { palette: { primary: 'red' } } })).status).toBe(400)
-    expect((await patch({ customCss: 'x' })).status).toBe(400)
-    expect((await patch({ sections: [{ type: 'testimonials', visible: true }] })).status).toBe(400)
-    expect((await patch({ sections: [{ type: 'location', visible: true }] })).status).toBe(400)
-    expect((await patch({})).status).toBe(400)
-    expect((await patch({ seo: { title: g1.currentVersion.config.seo.title } })).body.error.code).toBe('NO_CHANGES')
-    expect((await patch({ baseVersionId: '00000000-0000-4000-8000-000000000000', seo: { title: 'New' } })).body.error.code).toBe('STALE_VERSION')
-    const foreign = '00000000-0000-4000-8000-0000000000aa'
-    const bad = await patch({ business: { logo: { kind: 'asset', assetId: foreign, alt: 'Logo', attribution: null } } })
-    expect(bad.status).toBe(400)
-    expect(bad.body.error.code).toBe('INVALID_ASSET')
-    expect((await api.get(`/generations/${g1.id}`)).body.data.versions).toHaveLength(1)
+    const g = await generate(a.id)
+    const v = g.currentVersion as unknown as { approval: string; qualityReport: { requiresRegeneration: boolean; checks: Array<{ id: string }> } }
+    expect(v.approval).toBe('pending')
+    expect(v.qualityReport.requiresRegeneration).toBe(false)
+    expect(v.qualityReport.checks.map((c) => c.id)).toEqual(expect.arrayContaining(['empty-sections', 'metadata', 'required-info', 'contact-info', 'anchors', 'assets']))
+    expect((g as unknown as { publishable: boolean }).publishable).toBe(false)
   })
 
-  it('swaps in a replacement image from the prospect assets, and rejects other prospects images', async () => {
+  it('approves the current version, stores the approval and moves the project to ready_to_publish', async () => {
     const { p, a } = await analysed()
-    const g1 = await generate(a.id)
-    const up = (await upload(p.id)).body.data[0]
-    const ok = await api.patch(`/generations/${g1.id}/config`).send({ sections: [{ type: 'hero', content: { image: { kind: 'asset', assetId: up.id, alt: 'Our café', attribution: null } } }] })
-    expect(ok.status, JSON.stringify(ok.body).slice(0, 300)).toBe(201)
-    const other = (await analysed({ sourceUrl: 'https://instagram.com/other' })).p
-    const foreign = (await upload(other.id)).body.data[0]
-    const bad = await api.patch(`/generations/${g1.id}/config`).send({ sections: [{ type: 'hero', content: { image: { kind: 'asset', assetId: foreign.id, alt: 'x', attribution: null } } }] })
-    expect(bad.body.error.code).toBe('INVALID_ASSET')
+    const g = await generate(a.id)
+    const res = await api.post(`/generations/${g.id}/approve`).send({ liveChecks: { ...live, width: 390 } })
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200)
+    expect(res.body.data.approval).toBe('approved')
+    const row = await WebsiteVersion.findByPk(g.currentVersion.id)
+    expect(row).toMatchObject({ approvalStatus: 'approved', approvedBy: h.userId })
+    expect(row?.approvedAt).toBeTruthy()
+    expect(row?.liveChecks).toMatchObject({ width: 390 })
+    const gen = await WebsiteGeneration.findByPk(g.id)
+    expect(gen?.approvedVersionId).toBe(g.currentVersion.id)
+    expect((await Prospect.findByPk(p.id))?.pipelineStage).toBe('ready_to_publish')
+    const fresh = (await api.get(`/generations/${g.id}`)).body.data
+    expect(fresh.publishable).toBe(true)
+    expect((await api.post(`/generations/${g.id}/approve`).send({})).body.error.code).toBe('ALREADY_APPROVED')
   })
 
-  it('restores an earlier version as a new version', async () => {
+  it('blocks approval when the browser measured critical problems, or the server finds a critical failure', async () => {
     const { a } = await analysed()
-    const g1 = await generate(a.id)
-    await api.patch(`/generations/${g1.id}/config`).send({ seo: { title: 'Changed' } })
-    const res = await api.post(`/generations/${g1.id}/versions/${g1.currentVersion.id}/restore`).send({})
-    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(201)
-    const g = (await api.get(`/generations/${g1.id}`)).body.data
-    expect(g.versions.map((v: { source: string }) => v.source)).toEqual(['restore', 'edit', 'generate'])
-    expect(g.currentVersion.config.seo.title).toBe(g1.currentVersion.config.seo.title)
-    expect((await api.post(`/generations/${g1.id}/versions/00000000-0000-4000-8000-000000000000/restore`).send({})).status).toBe(404)
+    const g = await generate(a.id)
+    const blocked = await api.post(`/generations/${g.id}/approve`).send({ liveChecks: { ...live, brokenImages: 2 } })
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.error.code).toBe('QUALITY_BLOCKED')
+    expect((await api.post(`/generations/${g.id}/approve`).send({ liveChecks: { ...live, overflowX: true } })).status).toBe(409)
+    expect((await api.post(`/generations/${g.id}/approve`).send({ liveChecks: { ...live, errors: 1 } })).status).toBe(409)
+    // a stored config that now fails the checks (for example an image that no longer exists) cannot be approved
+    const v = await WebsiteVersion.findByPk(g.currentVersion.id)
+    const cfg = JSON.parse(JSON.stringify(v!.config)) as SiteConfig
+    cfg.sections.find((s) => s.type === 'hero')!.content = { ...(cfg.sections.find((s) => s.type === 'hero')!.content as object), image: { kind: 'asset', assetId: '00000000-0000-4000-8000-0000000000aa', alt: 'x', attribution: null } } as never
+    await v!.update({ config: cfg })
+    const bad = await api.post(`/generations/${g.id}/approve`).send({})
+    expect(bad.status).toBe(409)
+    expect(bad.body.error.details.failed).toContain('assets')
+    expect((await WebsiteVersion.findByPk(v!.id))?.approvalStatus).toBe('pending')
+    const report = (await WebsiteVersion.findByPk(v!.id))!.qualityReport as { requiresRegeneration: boolean }
+    expect(report.requiresRegeneration).toBe(true)
+  })
+
+  it('rejects a version, keeps it in history, and the rejected version cannot be approved', async () => {
+    const { p, a } = await analysed()
+    const g = await generate(a.id)
+    const res = await api.post(`/generations/${g.id}/reject`).send({ reason: 'Tone is off' })
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({ approval: 'rejected', rejectionReason: 'Tone is off' })
+    expect((await WebsiteGeneration.findByPk(g.id))?.approvedVersionId).toBeNull()
+    expect((await api.post(`/generations/${g.id}/approve`).send({})).body.error.code).toBe('VERSION_REJECTED')
+    expect((await api.post(`/generations/${g.id}/reject`).send({})).body.error.code).toBe('ALREADY_REJECTED')
+    const fresh = (await api.get(`/generations/${g.id}`)).body.data
+    expect(fresh.publishable).toBe(false)
+    expect(fresh.versions).toHaveLength(1)
+    expect((await Prospect.findByPk(p.id))?.pipelineStage).toBe('generated')
+  })
+
+  it('regenerates after a rejection from the existing analysis, keeping every earlier version', async () => {
+    const { a } = await analysed()
+    const g = await generate(a.id)
+    await api.post(`/generations/${g.id}/reject`).send({})
+    const r = await api.post(`/generations/${g.id}/regenerate`).send({ scope: 'website', preserveEdits: false })
+    expect(r.status).toBe(202)
+    await jobs.idle()
+    const fresh = (await api.get(`/generations/${g.id}`)).body.data
+    expect(fresh.currentVersion).toMatchObject({ number: 2, approval: 'pending', source: 'regenerate_website' })
+    expect(fresh.versions.map((v: { number: number; approval: string }) => [v.number, v.approval])).toEqual([[2, 'pending'], [1, 'rejected']])
+    const old = (await api.get(`/generations/${g.id}/versions/${g.currentVersion.id}`)).body.data
+    expect(old.config.business.name).toBe(g.currentVersion.config.business.name)
+    expect((await api.post(`/generations/${g.id}/approve`).send({})).status).toBe(200)
+    expect((await api.get(`/generations/${g.id}`)).body.data.publishable).toBe(true)
+  })
+
+  it('a regeneration after approval leaves the approved version recorded but not publishable until the new one is approved', async () => {
+    const { p, a } = await analysed()
+    const g = await generate(a.id)
+    await api.post(`/generations/${g.id}/approve`).send({})
+    await api.post(`/generations/${g.id}/regenerate`).send({ scope: 'website' })
+    await jobs.idle()
+    const fresh = (await api.get(`/generations/${g.id}`)).body.data
+    expect(fresh.approvedVersionId).toBe(g.currentVersion.id)
+    expect(fresh.publishable).toBe(false)
+    expect((await Prospect.findByPk(p.id))?.pipelineStage).toBe('generated')
+  })
+
+  it('cannot review a non-current version, a failed version, or while generating', async () => {
+    const { a } = await analysed()
+    const g = await generate(a.id)
+    await api.post(`/generations/${g.id}/regenerate`).send({ scope: 'website' })
+    await jobs.idle()
+    expect((await api.post(`/generations/${g.id}/approve`).send({ versionId: g.currentVersion.id })).body.error.code).toBe('NOT_CURRENT_VERSION')
+    await WebsiteVersion.create({ generationId: g.id, versionNumber: 3, analysisId: a.id, createdBy: h.userId, templateId: 'restaurant-v1', source: 'regenerate_copy', scope: { kind: 'copy' }, status: 'generating', userEdits: [] })
+    expect((await api.post(`/generations/${g.id}/reject`).send({})).status).toBe(409)
+    expect((await api.post(`/generations/${g.id}/approve`).send({ liveChecks: { overflowX: 'yes' } })).status).toBe(400)
   })
 })
 
@@ -329,11 +366,12 @@ describe('authorisation and quota', () => {
     const viewer = authed(h, await login(h.app, 'v@test.dev'))
     expect((await member.get(`/generations/${g.id}`)).status).toBe(404)
     expect((await member.post(`/analyses/${a.id}/generate`).send({})).status).toBe(404)
-    expect((await member.patch(`/generations/${g.id}/config`).send({ seo: { title: 'x' } })).status).toBe(404)
+    expect((await member.post(`/generations/${g.id}/approve`).send({})).status).toBe(404)
     expect((await member.post(`/generations/${g.id}/regenerate`).send({ scope: 'copy' })).status).toBe(404)
     expect((await viewer.post(`/analyses/${a.id}/generate`).send({})).status).toBe(403)
     expect((await viewer.post(`/generations/${g.id}/regenerate`).send({ scope: 'copy' })).status).toBe(403)
-    expect((await viewer.patch(`/generations/${g.id}/config`).send({ seo: { title: 'x' } })).status).toBe(403)
+    expect((await viewer.post(`/generations/${g.id}/approve`).send({})).status).toBe(403)
+    expect((await viewer.post(`/generations/${g.id}/reject`).send({})).status).toBe(403)
     expect((await request(h.app).get(`/api/v1/generations/${g.id}`)).status).toBe(401)
     expect((await api.get('/generations/not-a-uuid')).status).toBe(404)
   })
