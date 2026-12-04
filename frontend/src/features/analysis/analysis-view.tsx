@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertTriangle, Info, Pencil, RefreshCw, Sparkles } from 'lucide-react'
@@ -13,6 +13,7 @@ import { ScoreCard } from './score-card'
 import { EditAnalysisDialog } from './edit-dialog'
 import { analysesApi } from '@/services/analyses'
 import { projectsApi } from '@/services/projects'
+import { generationsApi } from '@/services/generations'
 import { formatDate } from '@/utils/format'
 import type { Analysis } from '@/types'
 
@@ -38,6 +39,7 @@ const none = <p className="text-sm italic text-muted">None identified</p>
 
 export function AnalysisView({ analysisId }: { analysisId: string }) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const { data: a, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['analysis', analysisId],
@@ -49,6 +51,14 @@ export function AnalysisView({ analysisId }: { analysisId: string }) {
     mutationFn: () => projectsApi.reanalyze(a!.prospectId),
     onSuccess: () => { toast.success('New analysis started'); qc.invalidateQueries({ queryKey: ['projects'] }); qc.invalidateQueries({ queryKey: ['project', a!.prospectId] }); qc.invalidateQueries({ queryKey: ['analysis-history'] }) },
     onError: (e: Error) => toast.error('Could not start analysis', { description: e.message }),
+  })
+
+  const gens = useQuery({ queryKey: ['prospect-generations', a?.prospectId], queryFn: () => generationsApi.forProspect(a!.prospectId), enabled: !!a?.prospectId && a.status === 'completed' })
+  const existing = gens.data?.[0]
+  const generate = useMutation({
+    mutationFn: () => generationsApi.start(analysisId),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['prospect-generations'] }); navigate(`/generations/${r.generationId}`) },
+    onError: (e: Error) => toast.error('Could not start website generation', { description: e.message }),
   })
 
   if (isLoading) return <p className="text-sm text-muted" role="status">Loading analysis…</p>
@@ -200,8 +210,9 @@ export function AnalysisView({ analysisId }: { analysisId: string }) {
           {a.score ? <ScoreCard analysisId={a.id} score={a.score} /> : <Card className="p-5 text-sm text-muted">No score was produced for this analysis.</Card>}
           <HistoryList analysis={a} history={history.data} />
           <Card className="p-5">
-            <Button disabled className="w-full" title="Website generation arrives in Phase 3"><Sparkles className="h-4 w-4" />Generate website</Button>
-            <p className="mt-2 text-center text-xs text-muted">Website generation is not part of this phase.</p>
+            {existing && <Button asChild className="mb-2 w-full"><Link to={`/generations/${existing.id}`}><Sparkles className="h-4 w-4" />Open website</Link></Button>}
+            <Button variant={existing ? 'secondary' : 'primary'} className="w-full" onClick={() => generate.mutate()} loading={generate.isPending}><Sparkles className="h-4 w-4" />{existing ? 'Generate a new version' : 'Generate Website'}</Button>
+            <p className="mt-2 text-center text-xs text-muted">Builds a website from the facts above. Nothing is invented: details that are not known stay out.</p>
           </Card>
         </div>
       </div>

@@ -27,6 +27,7 @@ const schema = z.object({
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().default(16000),
   AI_DAILY_ANALYSES_PER_USER: z.coerce.number().int().default(30),
   AI_MAX_IMAGES: z.coerce.number().int().default(4),
+  AI_DAILY_GENERATIONS_PER_USER: z.coerce.number().int().default(40),
 
   // Fetching / SSRF
   FETCH_TIMEOUT_MS: z.coerce.number().int().default(10_000),
@@ -38,6 +39,20 @@ const schema = z.object({
   // Uploads
   UPLOAD_DIR: z.string().default('./uploads'),
   UPLOAD_MAX_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
+
+  // Image storage: local disk (default) or Cloudinary
+  STORAGE_DRIVER: z.enum(['local', 'cloudinary']).default('local'),
+  CLOUDINARY_CLOUD_NAME: z.string().optional(),
+  CLOUDINARY_API_KEY: z.string().optional(),
+  CLOUDINARY_API_SECRET: z.string().optional(),
+  CLOUDINARY_FOLDER: z.string().default('prospectai'),
+  CLOUDINARY_API_BASE: z.string().default('https://api.cloudinary.com'),
+  CLOUDINARY_DELIVERY_BASE: z.string().default('https://res.cloudinary.com'),
+
+  // Optional licensed stock photos (Unsplash). Off unless configured.
+  STOCK_PROVIDER: z.enum(['none', 'unsplash']).default('none'),
+  UNSPLASH_ACCESS_KEY: z.string().optional(),
+  UNSPLASH_API_BASE: z.string().default('https://api.unsplash.com'),
 
   // Seeding
   SEED_ADMIN_EMAIL: z.string().optional(),
@@ -59,6 +74,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.AI_PROVIDER === 'mock' && env.NODE_ENV === 'production') {
     throw new Error('AI_PROVIDER=mock is not allowed in production')
   }
+  if (env.STORAGE_DRIVER === 'cloudinary' && !(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET)) {
+    throw new Error('STORAGE_DRIVER=cloudinary requires CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET')
+  }
+  if (env.STOCK_PROVIDER === 'unsplash' && !env.UNSPLASH_ACCESS_KEY) throw new Error('STOCK_PROVIDER=unsplash requires UNSPLASH_ACCESS_KEY')
   return env
 }
 

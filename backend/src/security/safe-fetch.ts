@@ -16,6 +16,10 @@ export interface SafeFetchOptions extends GuardOptions {
   maxBytes: number
   maxRedirects: number
   allowedContentTypes?: RegExp
+  /** Accept header to send (defaults to HTML). */
+  accept?: string
+  /** Extra request headers (e.g. API auth for a trusted, allowlisted host). */
+  headers?: Record<string, string>
   respectRobots?: boolean
 }
 
@@ -24,6 +28,8 @@ export interface SafeFetchResult {
   status: number
   contentType: string
   body: string
+  /** Raw response bytes (for image downloads). */
+  bytes: Buffer
   redirects: string[]
   truncated: boolean
 }
@@ -39,7 +45,7 @@ function makeAgent(opts: GuardOptions) {
 }
 
 async function readCapped(res: Awaited<ReturnType<typeof undiciFetch>>, maxBytes: number) {
-  if (!res.body) return { text: '', truncated: false }
+  if (!res.body) return { text: '', buffer: Buffer.alloc(0), truncated: false }
   const reader = res.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
@@ -55,7 +61,8 @@ async function readCapped(res: Awaited<ReturnType<typeof undiciFetch>>, maxBytes
     }
     chunks.push(value)
   }
-  return { text: Buffer.concat(chunks).toString('utf8'), truncated }
+  const buffer = Buffer.concat(chunks)
+  return { text: buffer.toString('utf8'), buffer, truncated }
 }
 
 /** Minimal robots.txt evaluation for our user agent (longest matching rule wins; Allow beats Disallow on ties). */
@@ -125,7 +132,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
       try {
         res = await undiciFetch(url.href, {
           dispatcher: agent, redirect: 'manual', signal: deadline,
-          headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml;q=0.9', 'accept-language': 'en' },
+          headers: { 'user-agent': USER_AGENT, accept: opts.accept ?? 'text/html,application/xhtml+xml;q=0.9', 'accept-language': 'en', ...(opts.headers ?? {}) },
         })
       } catch (e) {
         throw mapNetworkError(e)
@@ -153,8 +160,8 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
         await res.body?.cancel().catch(() => undefined)
         throw new FetchError('RESPONSE_TOO_LARGE', 'The page is too large to analyze')
       }
-      const { text, truncated } = await readCapped(res, opts.maxBytes).catch((e) => { throw mapNetworkError(e) })
-      return { finalUrl: url.href, status: res.status, contentType, body: text, redirects, truncated }
+      const { text, buffer, truncated } = await readCapped(res, opts.maxBytes).catch((e) => { throw mapNetworkError(e) })
+      return { finalUrl: url.href, status: res.status, contentType, body: text, bytes: buffer, redirects, truncated }
     }
   } finally {
     await agent.close().catch(() => undefined)

@@ -1,10 +1,12 @@
 import type { z } from 'zod'
 import { AppError } from '../utils/errors'
 
-export type AiTask = 'analysis' | 'scoring'
+export type AiTask = 'analysis' | 'scoring' | 'site_content' | 'site_section' | 'site_design'
 
 export interface StructuredRequest<T> {
   task: AiTask
+  /** Recorded in the usage log; defaults to the analysis prompt version. */
+  promptVersion?: string
   system: string
   user: string
   schema: z.ZodType<T>

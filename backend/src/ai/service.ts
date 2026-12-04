@@ -31,7 +31,7 @@ export function getAiClient(): AiClient {
   return cached
 }
 
-export interface RunContext { userId?: string | null; prospectId?: string; analysisId?: string }
+export interface RunContext { userId?: string | null; prospectId?: string; analysisId?: string; generationId?: string }
 
 /** Single entry point for every model call: runs it and records usage whether it succeeds or fails. */
 export async function runAi<T>(req: StructuredRequest<T>, ctx: RunContext): Promise<StructuredResponse<T>> {
@@ -39,7 +39,7 @@ export async function runAi<T>(req: StructuredRequest<T>, ctx: RunContext): Prom
   const started = Date.now()
   const base = {
     userId: ctx.userId ?? null, prospectId: ctx.prospectId ?? null, analysisId: ctx.analysisId ?? null,
-    task: req.task, model: client.model, promptVersion: PROMPT_VERSION,
+    generationId: ctx.generationId ?? null, task: req.task, model: client.model, promptVersion: req.promptVersion ?? PROMPT_VERSION,
   }
   try {
     const res = await client.generate(req)

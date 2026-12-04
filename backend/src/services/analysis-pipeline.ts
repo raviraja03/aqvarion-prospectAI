@@ -23,7 +23,8 @@ let fetchOverrides: { allowHosts?: string[] } = {}
 /** Tests only: exempt a local fixture host from the SSRF checks. */
 export function setFetchOverridesForTests(o: { allowHosts?: string[] }) { fetchOverrides = o }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+export const retryDelay = (attempt: number) => retryDelayMs(attempt)
 
 export function enqueueAnalysis(analysisId: string) {
   jobs.enqueue(`analysis:${analysisId}`, () => processAnalysis(analysisId))

@@ -1,7 +1,7 @@
 # AQVARION ProspectAI
 
 Discover Businesses. Build Their Vision. Win Clients.
-
+c
 Internal AI workspace for business prospecting and website demo generation.
 Architecture and plans: see [docs/](docs/). Phase 2 API: [docs/api-phase2.md](docs/api-phase2.md). Test results: [docs/testing-phase2.md](docs/testing-phase2.md).
 
@@ -31,3 +31,6 @@ To use real Claude analysis set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` 
 npm run test          # backend: vitest + supertest against a real embedded PostgreSQL
 npm run typecheck     # backend tsc + frontend tsc -b
 ```
+
+## Phase 3 – website generation
+After an analysis completes, **Generate Website** builds a validated, template-based website (7 categories), previewed in a sandboxed iframe with device toggle, quality report, section controls, content/contact editing, image replacement, regeneration (website / copy / hero / section / theme) and version history. See [docs/api-phase3.md](docs/api-phase3.md) and [docs/testing-phase3.md](docs/testing-phase3.md). Demo data: `npx tsx backend/scripts/seed-demos.ts`.

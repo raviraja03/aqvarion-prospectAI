@@ -16,7 +16,7 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 export async function setup() {
   const PORT = await freePort()
   fs.rmSync(dir, { recursive: true, force: true })
-  pg = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port: PORT, persistent: false })
+  pg = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port: PORT, persistent: false, initdbFlags: ['--encoding=UTF8', '--locale=C'] })
   await pg.initialise()
   await pg.start()
   await pg.createDatabase('prospectai_test')

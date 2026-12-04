@@ -9,6 +9,7 @@ import type { Sequelize } from 'sequelize-typescript'
 import { createApp } from '../src/app'
 import { AiError, type AiClient, type StructuredRequest, type StructuredResponse } from '../src/ai/client'
 import { setAiClientForTests } from '../src/ai/service'
+import { MockAiClient } from '../src/ai/mock-client'
 import { loadEnv, setEnvForTests } from '../src/config/env'
 import { migrator } from '../src/db/migrate'
 import { createSequelize } from '../src/db/sequelize'
@@ -53,7 +54,7 @@ export async function shutdown(h: Harness) {
 }
 
 export async function truncate(s: Sequelize) {
-  await s.query('TRUNCATE ai_generation_logs, lead_scores, business_analyses, prospect_assets, prospects, users RESTART IDENTITY CASCADE')
+  await s.query('TRUNCATE website_versions, website_generations, ai_generation_logs, lead_scores, business_analyses, prospect_assets, prospects, users RESTART IDENTITY CASCADE')
 }
 
 export async function makeUser(email: string, role: 'admin' | 'member' | 'viewer' = 'member', password = 'pw-123456') {
@@ -110,8 +111,16 @@ export class FakeAi implements AiClient {
   calls: StructuredRequest<unknown>[] = []
   analysisSteps: Step[] = []
   scoringSteps: Step[] = []
+  /** Scripted outputs for the website-generation tasks (site_content / site_section / site_design). Empty = deterministic mock. */
+  siteSteps: Step[] = []
+  private mock = new MockAiClient()
   generate<T>(req: StructuredRequest<T>): Promise<StructuredResponse<T>> {
     this.calls.push(req as StructuredRequest<unknown>)
+    if (req.task.startsWith('site_')) {
+      const step = this.siteSteps.length > 1 ? this.siteSteps.shift()! : this.siteSteps[0]
+      if (!step) return this.mock.generate(req)
+      try { return Promise.resolve({ data: req.schema.parse(step(req as StructuredRequest<unknown>)), model: this.model, inputTokens: 800, outputTokens: 400 }) } catch (e) { return Promise.reject(e) }
+    }
     const steps = req.task === 'analysis' ? this.analysisSteps : this.scoringSteps
     const step = steps.length > 1 ? steps.shift()! : steps[0]
     try {

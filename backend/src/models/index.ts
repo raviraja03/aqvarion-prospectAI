@@ -1,6 +1,7 @@
 import {
   AllowNull, BelongsTo, Column, CreatedAt, DataType, Default, DeletedAt, ForeignKey, HasMany, Model, PrimaryKey, Table, UpdatedAt,
 } from 'sequelize-typescript'
+import type { SiteConfig } from '@prospectai/shared'
 import type { AnalysisResult, FieldSources } from '../ai/schemas'
 
 // Columns use explicit DataTypes (no emitDecoratorMetadata). Fields are `declare`d so
@@ -57,7 +58,8 @@ export class ProspectAsset extends Model {
   @PrimaryKey @Default(DataType.UUIDV4) @Column(DataType.UUID) declare id: string
   @ForeignKey(() => Prospect) @Column({ type: DataType.UUID, field: 'prospect_id' }) declare prospectId: string
   @Column(DataType.STRING) declare kind: 'logo' | 'photo' | 'screenshot' | 'other'
-  @Default('upload') @Column(DataType.STRING) declare origin: 'upload' | 'fetched'
+  @Default('upload') @Column(DataType.STRING) declare origin: 'upload' | 'fetched' | 'stock'
+  @AllowNull @Column(DataType.TEXT) declare attribution: string | null
   @Column({ type: DataType.STRING, field: 'storage_key' }) declare storageKey: string
   @Column({ type: DataType.STRING, field: 'original_name' }) declare originalName: string
   @Column({ type: DataType.STRING, field: 'mime_type' }) declare mimeType: string
@@ -132,6 +134,7 @@ export class AiGenerationLog extends Model {
   @AllowNull @Column({ type: DataType.UUID, field: 'user_id' }) declare userId: string | null
   @AllowNull @Column({ type: DataType.UUID, field: 'prospect_id' }) declare prospectId: string | null
   @AllowNull @Column({ type: DataType.UUID, field: 'analysis_id' }) declare analysisId: string | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'generation_id' }) declare generationId: string | null
   @Column(DataType.STRING) declare task: string
   @Column(DataType.STRING) declare model: string
   @Column({ type: DataType.STRING, field: 'prompt_version' }) declare promptVersion: string
@@ -145,4 +148,57 @@ export class AiGenerationLog extends Model {
   @UpdatedAt declare updatedAt: Date
 }
 
-export const models = [User, Prospect, ProspectAsset, BusinessAnalysis, LeadScore, AiGenerationLog]
+export type GenerationStatus = 'queued' | 'generating' | 'ready' | 'failed'
+export type VersionSource = 'generate' | 'regenerate_website' | 'regenerate_copy' | 'regenerate_hero' | 'regenerate_section' | 'regenerate_theme' | 'edit' | 'restore'
+
+@Table({ tableName: 'website_generations', paranoid: true })
+export class WebsiteGeneration extends Model {
+  @PrimaryKey @Default(DataType.UUIDV4) @Column(DataType.UUID) declare id: string
+  @ForeignKey(() => Prospect) @Column({ type: DataType.UUID, field: 'prospect_id' }) declare prospectId: string
+  @ForeignKey(() => BusinessAnalysis) @Column({ type: DataType.UUID, field: 'analysis_id' }) declare analysisId: string
+  @AllowNull @Column({ type: DataType.UUID, field: 'created_by' }) declare createdBy: string | null
+  @Column({ type: DataType.STRING, field: 'template_id' }) declare templateId: string
+  @Default('queued') @Column(DataType.STRING) declare status: GenerationStatus
+  @AllowNull @Column({ type: DataType.UUID, field: 'current_version_id' }) declare currentVersionId: string | null
+  @AllowNull @Column({ type: DataType.STRING, field: 'error_code' }) declare errorCode: string | null
+  @AllowNull @Column({ type: DataType.TEXT, field: 'error_message' }) declare errorMessage: string | null
+  @CreatedAt declare createdAt: Date
+  @UpdatedAt declare updatedAt: Date
+  @DeletedAt declare deletedAt: Date | null
+
+  @BelongsTo(() => Prospect) declare prospect?: Prospect
+  @HasMany(() => WebsiteVersion) declare versions?: WebsiteVersion[]
+}
+
+export interface RegenScope {
+  kind: 'website' | 'copy' | 'hero' | 'section' | 'theme'
+  section?: string
+  templateId?: string
+  preserveEdits?: boolean
+}
+
+@Table({ tableName: 'website_versions' })
+export class WebsiteVersion extends Model {
+  @PrimaryKey @Default(DataType.UUIDV4) @Column(DataType.UUID) declare id: string
+  @ForeignKey(() => WebsiteGeneration) @Column({ type: DataType.UUID, field: 'generation_id' }) declare generationId: string
+  @Column({ type: DataType.INTEGER, field: 'version_number' }) declare versionNumber: number
+  @AllowNull @Column({ type: DataType.UUID, field: 'analysis_id' }) declare analysisId: string | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'parent_version_id' }) declare parentVersionId: string | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'created_by' }) declare createdBy: string | null
+  @Column({ type: DataType.STRING, field: 'template_id' }) declare templateId: string
+  @Column(DataType.STRING) declare source: VersionSource
+  @Default({}) @Column(DataType.JSONB) declare scope: Partial<RegenScope>
+  @Default('generating') @Column(DataType.STRING) declare status: 'generating' | 'ready' | 'failed'
+  @AllowNull @Column(DataType.JSONB) declare config: SiteConfig | null
+  @Default([]) @Column({ type: DataType.JSONB, field: 'user_edits' }) declare userEdits: string[]
+  @AllowNull @Column({ type: DataType.JSONB, field: 'quality_report' }) declare qualityReport: unknown
+  @Default({}) @Column({ type: DataType.JSONB, field: 'ai_metadata' }) declare aiMetadata: Record<string, unknown>
+  @Default([]) @Column(DataType.JSONB) declare warnings: string[]
+  @AllowNull @Column({ type: DataType.STRING, field: 'error_code' }) declare errorCode: string | null
+  @AllowNull @Column({ type: DataType.TEXT, field: 'error_message' }) declare errorMessage: string | null
+  @Default(0) @Column(DataType.INTEGER) declare attempts: number
+  @CreatedAt declare createdAt: Date
+  @UpdatedAt declare updatedAt: Date
+}
+
+export const models = [User, Prospect, ProspectAsset, BusinessAnalysis, LeadScore, AiGenerationLog, WebsiteGeneration, WebsiteVersion]

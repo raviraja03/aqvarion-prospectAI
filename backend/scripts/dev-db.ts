@@ -7,7 +7,7 @@ import path from 'node:path'
 
 const dir = path.resolve(import.meta.dirname, '../.devdb')
 const fresh = !fs.existsSync(path.join(dir, 'PG_VERSION'))
-const pg = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port: 54320, persistent: true })
+const pg = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port: 54320, persistent: true, initdbFlags: ['--encoding=UTF8', '--locale=C'] })
 if (fresh) await pg.initialise()
 await pg.start()
 if (fresh) await pg.createDatabase('prospectai')

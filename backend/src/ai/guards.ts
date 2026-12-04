@@ -51,7 +51,7 @@ const DETECTORS: Array<['email' | 'phone' | 'price' | 'rating' | 'url', RegExp]>
   ['email', EMAIL], ['url', URLISH], ['price', PRICE], ['rating', RATING], ['phone', PHONE],
 ]
 
-function findUnsupported(value: string, corpus: SourceCorpus): string[] {
+export function findUnsupported(value: string, corpus: SourceCorpus): string[] {
   const bad: string[] = []
   for (const [kind, re] of DETECTORS) {
     for (const m of value.match(re) ?? []) if (!tokenSupported(kind, m, corpus)) bad.push(m)

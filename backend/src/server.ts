@@ -5,6 +5,7 @@ import { db } from './db/sequelize'
 import { seedAdmin } from './db/seed'
 import { jobs } from './jobs/runner'
 import { recoverAnalyses } from './services/analysis-pipeline'
+import { recoverGenerations } from './services/generation-pipeline'
 
 const e = env()
 const sequelize = db()
@@ -16,6 +17,8 @@ if (e.NODE_ENV !== 'production') {
 }
 const resumed = await recoverAnalyses().catch(() => 0)
 if (resumed) logger.info({ resumed }, 'resumed pending analyses')
+const resumedSites = await recoverGenerations().catch(() => 0)
+if (resumedSites) logger.info({ resumed: resumedSites }, 'resumed pending website generations')
 
 const server = createApp().listen(e.PORT, () => logger.info(`API listening on :${e.PORT} (AI provider: ${e.AI_PROVIDER})`))
 

@@ -58,3 +58,13 @@ Where this section differs from the planning tables above, this section wins.
 | SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD | — | seeded on boot outside production |
 
 Frontend: `VITE_API_BASE_URL` (default `/api/v1`, proxied to `localhost:4000` by Vite in development).
+
+## Phase 3
+| Variable | Default | Purpose |
+|---|---|---|
+| `AI_DAILY_GENERATIONS_PER_USER` | 40 | Website generations and regenerations per user per rolling 24h |
+| `STORAGE_DRIVER` | local | `local` or `cloudinary` |
+| `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | – | Required when `STORAGE_DRIVER=cloudinary` |
+| `CLOUDINARY_FOLDER` | prospectai | Upload folder |
+| `STOCK_PROVIDER` | none | `none` or `unsplash` |
+| `UNSPLASH_ACCESS_KEY` | – | Required when `STOCK_PROVIDER=unsplash` |

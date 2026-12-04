@@ -7,6 +7,9 @@ import { ProspectAsset, User, BusinessAnalysis, LeadScore } from '../models'
 import { requireAuth, requireWrite, signToken, uploads } from '../middleware'
 import { readAsset } from '../services/storage'
 import { getActivity, getOverview } from './overview.service'
+import { ConfigPatchSchema, RegenerateSchema, editConfig, getGenerationBundle, getVersion, listForProspect, regenerate, restoreVersion, startGeneration, templatesDto } from './generations.service'
+import { generationDto, versionDto, versionSummaryDto } from './generations.dto'
+import { importStockPhoto, searchStock, stockEnabled } from '../services/stock'
 import { notFound, unauthorized } from '../utils/errors'
 import { analysisDto, assetDto, prospectDto, scoreDto } from './dto'
 import { EditResultSchema, ScoreOverrideSchema, editResult, getAnalysisBundle, listAnalyses, overrideScore, startAnalysis } from './analyses.service'
@@ -132,6 +135,58 @@ export function buildRouter(): Router {
     const { analysis } = await getAnalysisBundle(String(req.params.id), req.user!)
     const rows = await LeadScore.findAll({ where: { analysisId: analysis.id }, order: [['createdAt', 'DESC']] })
     res.json({ data: rows.map(scoreDto) })
+  })
+
+  // --- Website generation (Phase 3) ---
+  r.get('/templates', (_req, res) => { res.json({ data: templatesDto() }) })
+
+  const genLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, skip: isTest,
+    keyGenerator: (req) => req.user?.id ?? 'anon', message: { error: { code: 'RATE_LIMITED', message: 'Too many generation requests. Try again later.' } } })
+
+  r.post('/analyses/:id/generate', requireWrite, genLimiter, async (req, res) => {
+    const body = z.object({ templateId: z.string().max(40).optional() }).strict().parse(req.body ?? {})
+    const { generation, version } = await startGeneration(String(req.params.id), body, req.user!)
+    res.status(202).json({ data: { generationId: generation.id, versionId: version.id, status: version.status } })
+  })
+
+  r.get('/prospects/:id/generations', async (req, res) => {
+    const rows = await listForProspect(String(req.params.id), req.user!)
+    res.json({ data: rows.map((g) => ({ id: g.id, status: g.status, templateId: g.templateId, currentVersionId: g.currentVersionId, createdAt: g.createdAt, updatedAt: g.updatedAt })) })
+  })
+
+  r.get('/generations/:id', async (req, res) => {
+    const { generation, prospect, versions, current, assets } = await getGenerationBundle(String(req.params.id), req.user!)
+    res.json({ data: { ...generationDto(generation, versions, current), prospect: prospectDto(prospect), assets: assets.map(assetDto) } })
+  })
+
+  r.get('/generations/:id/versions/:versionId', async (req, res) => {
+    res.json({ data: versionDto(await getVersion(String(req.params.id), String(req.params.versionId), req.user!)) })
+  })
+
+  r.post('/generations/:id/regenerate', requireWrite, genLimiter, async (req, res) => {
+    const body = RegenerateSchema.parse(req.body)
+    const { generation, version } = await regenerate(String(req.params.id), body, req.user!)
+    res.status(202).json({ data: { generationId: generation.id, versionId: version.id, status: version.status } })
+  })
+
+  r.patch('/generations/:id/config', requireWrite, async (req, res) => {
+    const v = await editConfig(String(req.params.id), ConfigPatchSchema.parse(req.body), req.user!)
+    res.status(201).json({ data: versionDto(v) })
+  })
+
+  r.post('/generations/:id/versions/:versionId/restore', requireWrite, async (req, res) => {
+    res.status(201).json({ data: versionDto(await restoreVersion(String(req.params.id), String(req.params.versionId), req.user!)) })
+  })
+
+  // Optional licensed stock photos (only when configured)
+  r.get('/stock/search', async (req, res) => {
+    const { q } = z.object({ q: z.string().trim().min(2).max(80) }).parse(req.query)
+    res.json({ data: { enabled: stockEnabled(), photos: stockEnabled() ? await searchStock(q) : [] } })
+  })
+  r.post('/prospects/:id/assets/stock', requireWrite, async (req, res) => {
+    const { photoId } = z.object({ photoId: z.string().min(6).max(40) }).strict().parse(req.body)
+    const p = await findOwned(String(req.params.id), req.user!)
+    res.status(201).json({ data: assetDto(await importStockPhoto(p.id, photoId)) })
   })
 
   // --- Asset files (authenticated; never served statically) ---

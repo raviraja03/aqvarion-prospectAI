@@ -1,5 +1,7 @@
 import { AiError, type AiClient, type StructuredRequest, type StructuredResponse } from './client'
 import type { AnalysisOutput, ScoreOutput } from './schemas'
+import type { DesignChoice, SiteContent } from './site-schemas'
+import { FONT_PAIRING_KEYS } from '@prospectai/shared'
 
 /**
  * Deterministic stand-in for local development without an API key (AI_PROVIDER=mock; refused in
@@ -10,10 +12,14 @@ export class MockAiClient implements AiClient {
   readonly model = 'mock-model'
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResponse<T>> {
-    const raw = /<(source_data|analysis_data)>\n([\s\S]*?)\n<\/\1>/.exec(req.user)?.[2] ?? '{}'
+    const raw = /<(source_data|analysis_data|business_data)>\n([\s\S]*?)\n<\/\1>/.exec(req.user)?.[2] ?? '{}'
     const src = JSON.parse(raw.replace(/<\\\//g, '</')) as Record<string, any>
     if (JSON.stringify(src).includes('ai_fail')) throw new AiError('AI_UNAVAILABLE', 'Mock AI outage', false)
-    const data = req.task === 'analysis' ? this.analysis(src) : this.scoring(src)
+    const data = req.task === 'analysis' ? this.analysis(src)
+      : req.task === 'scoring' ? this.scoring(src)
+      : req.task === 'site_content' ? this.siteContent(src, /<current_copy>/.test(req.user))
+      : req.task === 'site_section' ? this.siteSection(src, /Rewrite only the "(\w+)" section/.exec(req.user)?.[1] ?? 'hero', /Current "/.test(req.user))
+      : this.design(src)
     return { data: req.schema.parse(data), model: this.model, inputTokens: Math.ceil(req.user.length / 4), outputTokens: 400 }
   }
 
@@ -79,6 +85,61 @@ export class MockAiClient implements AiClient {
       websiteQualityGap: d(gap, hasSite ? `Mock: ${audit.length} measured audit finding(s).` : 'Mock: no website to compare against.'),
       commercialPotential: d(10, 'Mock: commercial potential cannot be verified (inferred).'),
       recommendedApproach: 'Mock recommendation: lead with a tailored demo and ask about their booking and contact needs.',
+    }
+  }
+
+  // ---- website generation (Phase 3). Copy is assembled only from the supplied facts; nothing is invented.
+
+  private sentencesOf(text: string | null | undefined): string[] {
+    return (text ?? '').split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean)
+  }
+
+  private siteContent(src: Record<string, any>, regenerating: boolean): SiteContent {
+    const v = src.verified ?? {}
+    const name: string = src.businessName
+    const sents = this.sentencesOf(v.description)
+    const services = (v.services as Array<{ name: string; description: string | null }>) ?? []
+    const products = (v.products as Array<{ name: string; description: string | null }>) ?? []
+    const alt = regenerating
+    const offering = (x: { name: string; description: string | null }) => ({ name: x.name, description: x.description })
+    const why = services.filter((s) => s.description).slice(0, 4).map((s) => ({ title: s.name, description: s.description! }))
+    const channels: string[] = src.contactChannels ?? []
+    return {
+      tagline: alt ? (sents[1] ?? sents[0] ?? null) : (sents[0] ?? null),
+      hero: {
+        eyebrow: src.category ?? null,
+        heading: name,
+        subheading: (alt ? sents[1] ?? sents[0] : sents[0]) ?? '',
+        primaryCtaLabel: channels.includes('instagram') ? 'Follow on Instagram' : 'Get in touch',
+        secondaryCtaLabel: services.length ? (alt ? 'Browse services' : 'See what we offer') : products.length ? 'See the range' : null,
+      },
+      about: { heading: alt ? 'About us' : 'Our story', paragraphs: sents.length ? [sents.slice(0, 2).join(' '), sents.slice(2, 4).join(' ')].filter(Boolean) : [], highlights: [] },
+      services: { heading: '', intro: null, items: services.map(offering) },
+      products: { heading: '', intro: null, items: products.map(offering) },
+      why: { heading: alt ? 'What to expect' : 'Why choose us', items: why.length >= 2 ? why : [] },
+      featured: { heading: '' },
+      gallery: { heading: '' },
+      contact: { heading: '', intro: null },
+      cta: { heading: alt ? 'Let us know how we can help' : '', body: null, buttonLabel: channels.includes('instagram') ? 'Follow on Instagram' : 'Get in touch' },
+      seo: { title: src.category ? `${name} | ${src.category}` : name, description: (sents[0] ?? '').slice(0, 155) },
+    }
+  }
+
+  private siteSection(src: Record<string, any>, section: string, regenerating: boolean): unknown {
+    const full = this.siteContent(src, regenerating)
+    const picked = (full as unknown as Record<string, unknown>)[section]
+    if (!picked) throw new AiError('AI_BAD_REQUEST', `Unknown section: ${section}`, false)
+    return picked
+  }
+
+  private design(src: Record<string, any>): DesignChoice {
+    const cur = (src.currentDesign ?? {}) as Partial<DesignChoice>
+    const keys = FONT_PAIRING_KEYS as readonly string[]
+    const next = keys[(keys.indexOf(cur.fontPairing ?? src.templateDefaults?.fontPairing) + 1) % keys.length]
+    return {
+      fontPairing: next as DesignChoice['fontPairing'], mode: cur.mode ?? 'light', cardStyle: cur.cardStyle === 'soft' ? 'outline' : 'soft',
+      radius: cur.radius === 'lg' ? 'md' : 'lg', density: cur.density ?? 'comfortable', heroVariant: src.imageCount > 0 ? 'overlay' : 'centered',
+      uppercaseHeadings: false, rationale: 'Mock: rotates through the allowed design tokens.',
     }
   }
 }
