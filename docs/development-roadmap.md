@@ -25,9 +25,10 @@ Prospect forms (RHF+Zod), Cloudinary uploads, SSRF-safe fetcher, IG public metad
 Publish/unpublish, slugs, public route, noindex, expiry sweeper job, branding shell, optional access token.
 
 ## Phase 6 — Projects & history (done: docs/phase6-projects.md)
+Note: the CRM pipeline, notes, follow-ups and outreach drafts listed below were **not** built in Milestone 1.
 My Projects, version history, filters, Published Demos management; CRM pipeline, notes, follow-ups, outreach drafts (approval-gated, manual send).
 
-## Phase 7 — Testing, security, deployment
+## Phase 7 — Testing, security, deployment (done: docs/milestone1-release.md)
 Unit/integration/e2e (Vitest, Supertest, Playwright), SSRF and authz test suites, dependency audit, Hostinger VPS: Nginx, TLS, PM2 ecosystem, backups, monitoring, runbook.
 
 ## Required packages (indicative)

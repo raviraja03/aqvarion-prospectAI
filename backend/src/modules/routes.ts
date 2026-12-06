@@ -7,7 +7,7 @@ import { ProspectAsset, User, BusinessAnalysis, LeadScore } from '../models'
 import { requireAuth, requireWrite, signToken, uploads } from '../middleware'
 import { readAsset } from '../services/storage'
 import { getActivity, getOverview } from './overview.service'
-import { RegenerateSchema, ReviewSchema, approveVersion, getGenerationBundle, getVersion, listForProspect, regenerate, rejectVersion, startGeneration, templatesDto } from './generations.service'
+import { DraftSchema, RegenerateSchema, ReviewSchema, approveVersion, getOriginal, restoreVersion, saveDraft, getGenerationBundle, getVersion, listForProspect, regenerate, rejectVersion, startGeneration, templatesDto } from './generations.service'
 import { generationDto, versionDto, versionSummaryDto } from './generations.dto'
 import { importStockPhoto, searchStock, stockEnabled } from '../services/stock'
 import { deleteDemo, demoForGeneration, extendDemo, extendSchema, getDemo, listDemos, previewPublish, publishDemo, publishSchema, republishDemo, unpublishDemo } from './demos.service'
@@ -162,6 +162,9 @@ export function buildRouter(): Router {
   const genLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, skip: isTest,
     keyGenerator: (req) => req.user?.id ?? 'anon', message: { error: { code: 'RATE_LIMITED', message: 'Too many generation requests. Try again later.' } } })
 
+  const draftLimiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (req) => req.user?.id ?? 'anon', message: { error: { code: 'RATE_LIMITED', message: 'Saving too fast. Wait a moment.' } } })
+
   r.post('/analyses/:id/generate', requireWrite, genLimiter, async (req, res) => {
     const body = z.object({ templateId: z.string().max(40).optional() }).strict().parse(req.body ?? {})
     const { generation, version } = await startGeneration(String(req.params.id), body, req.user!)
@@ -179,6 +182,8 @@ export function buildRouter(): Router {
     res.json({ data: { ...generationDto(generation, versions, current), prospect: prospectDto(prospect), assets: assets.map(assetDto), demo: demo ? demoDto(demo) : null } })
   })
 
+  r.get('/generations/:id/original', async (req, res) => { res.json({ data: await getOriginal(String(req.params.id), req.user!) }) })
+
   r.get('/generations/:id/versions/:versionId', async (req, res) => {
     res.json({ data: versionDto(await getVersion(String(req.params.id), String(req.params.versionId), req.user!)) })
   })
@@ -187,6 +192,15 @@ export function buildRouter(): Router {
     const body = RegenerateSchema.parse(req.body)
     const { generation, version } = await regenerate(String(req.params.id), body, req.user!)
     res.status(202).json({ data: { generationId: generation.id, versionId: version.id, status: version.status } })
+  })
+
+  // Autosave target for the editor: validated, versioned, and generous enough to be called as you type.
+  r.put('/generations/:id/draft', requireWrite, draftLimiter, async (req, res) => {
+    const { version, created, unchanged } = await saveDraft(String(req.params.id), DraftSchema.parse(req.body), req.user!)
+    res.status(created ? 201 : 200).json({ data: { ...versionDto(version), created, unchanged } })
+  })
+  r.post('/generations/:id/versions/:versionId/restore', requireWrite, async (req, res) => {
+    res.status(201).json({ data: versionDto(await restoreVersion(String(req.params.id), String(req.params.versionId), req.user!)) })
   })
 
   r.post('/generations/:id/approve', requireWrite, async (req, res) => {

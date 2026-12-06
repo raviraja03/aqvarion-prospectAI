@@ -244,13 +244,13 @@ describe('regeneration (versions and scopes)', () => {
   })
 })
 
-describe('review: approve, reject, regenerate (no manual editing)', () => {
+describe('review: approve, reject, regenerate', () => {
   const live = { overflowX: false, brokenImages: 0, brokenLinks: 0, errors: 0 }
-  it('exposes no manual editing or restore endpoints', async () => {
+  it('has no free-form config patch endpoint (edits use the validated draft endpoint)', async () => {
     const { a } = await analysed()
     const g = await generate(a.id)
     expect((await api.patch(`/generations/${g.id}/config`).send({ seo: { title: 'x' } })).status).toBe(404)
-    expect((await api.post(`/generations/${g.id}/versions/${g.currentVersion.id}/restore`).send({})).status).toBe(404)
+    expect((await api.post(`/generations/${g.id}/versions/${g.currentVersion.id}/restore`).send({})).status).toBe(409) // restoring the current version is refused
   })
 
   it('a new version starts pending and carries a quality report that does not require regeneration', async () => {

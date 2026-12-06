@@ -63,6 +63,9 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next: NextFunc
   if (err instanceof AppError) {
     return void res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } })
   }
+  if ((err as { type?: string }).type === 'entity.too.large') {
+    return void res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' } })
+  }
   if ((err as { type?: string }).type === 'entity.parse.failed') {
     return void res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON' } })
   }

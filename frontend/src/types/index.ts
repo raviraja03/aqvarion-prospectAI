@@ -196,7 +196,7 @@ export interface Generation {
   error: { code: string; message: string } | null; busy: boolean; createdAt: string; updatedAt: string
   currentVersion: WebsiteVersion | null
   versions: VersionSummary[]
-  prospect: { id: string; displayName: string }
+  prospect: { id: string; displayName: string; workflow: GenerationMode }
   assets: AssetInfo[]
   demo: PublishedDemo | null
 }
@@ -243,3 +243,12 @@ export interface ProjectDetails {
   demo: (PublishedDemo & { effectiveStatus: DemoStatus }) | null
   activity: ProjectActivityItem[]
 }
+
+export type OriginalSite =
+  | { available: false; reason: string }
+  | {
+      available: true; url: string; analysedAt: string | null; title: string | null; description: string | null
+      headings: { level: number; text: string }[]; nav: string[]; ctas: string[]; services: string[]; imageCount: number; colours: string[]
+      facts: { https: boolean; viewportMeta: boolean; favicon: boolean; doctype: boolean; legacyTags: number; mediaQueries: number; textLength: number }
+      findings: { id: string; severity: 'high' | 'medium' | 'low'; evidence: string; basis: 'measured' | 'heuristic' }[]
+    }

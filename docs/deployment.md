@@ -19,7 +19,9 @@ ln -sfn $APP_ROOT/shared/backend.env $R/backend/.env
 ```
 
 ## 2. Database
-Back up first: `pg_dump -Fc prospectai > ~/pre-$TS.dump`. Then `npm run migrate -w backend` (adds migration 004).
+Back up first: `pg_dump -Fc prospectai > ~/pre-$TS.dump`. Then `npm run migrate -w backend` (applies migrations 001-005; see `docs/database-schema-as-built.md`).
+
+**First admin (production does not auto-seed).** Once, with `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` set in the environment of this one command (use a long random password and do not keep it in `.env`): `SEED_ADMIN_EMAIL=you@company.com SEED_ADMIN_PASSWORD=... npm run seed -w backend`. It creates the account only if that email does not already exist (safe to re-run). There is no in-app user management or password change yet; the same command with another email adds another **admin**; member and viewer accounts must be inserted or changed directly in the `users` table (see Known limitations in `docs/milestone1-release.md`).
 
 ## 3. Nginx (inspect first, never overwrite)
 `deploy/scripts/nginx-install.sh` reads `nginx -T`, prints existing server names and listeners, and **stops without changing anything** if the hostname is served by a file that is not ours, the target file is foreign, or a `limit_req_zone` name collides. It backs up its own files, runs `nginx -t`, rolls back on failure and reloads only after a pass.
@@ -58,3 +60,15 @@ Repeat section 1, 2, then `ln -sfn $R $APP_ROOT/current && pm2 reload prospectai
 
 ## Troubleshooting
 `/health/ready` 503: database down or `frontend/dist/demo.html` missing (run the build, check `DEMO_DIST_DIR`). Demo shows 503: same bundle cause. 502 from Nginx: PM2 process down (`pm2 logs prospectai-api`). API refuses to start in production: `PUBLIC_DEMO_BASE_URL` must be https and `AI_PROVIDER` must not be `mock`.
+
+## PM2 command reference
+| Task | Command |
+|---|---|
+| Start | `pm2 start $APP_ROOT/current/deploy/pm2/ecosystem.config.cjs --env production` |
+| Status / live monitor | `pm2 status` · `pm2 monit` |
+| Logs | `pm2 logs prospectai-api --lines 200` (`--err` for errors only) |
+| Zero-downtime deploy | `pm2 reload prospectai-api` |
+| Restart (after env changes) | `pm2 restart prospectai-api --update-env` |
+| Stop / remove | `pm2 stop prospectai-api` · `pm2 delete prospectai-api` |
+| Survive reboots | `pm2 save` then `pm2 startup` (run the line it prints) |
+| Rotate logs | `pm2 install pm2-logrotate` |

@@ -6,7 +6,7 @@ export type ActivityKind =
   | 'project_created' | 'project_updated' | 'project_duplicated'
   | 'analysis_started' | 'analysis_completed' | 'analysis_failed' | 'analysis_edited'
   | 'generation_started' | 'generation_regenerated' | 'generation_completed' | 'generation_failed'
-  | 'version_approved' | 'version_rejected'
+  | 'version_approved' | 'version_rejected' | 'version_edited' | 'version_restored'
   | 'demo_published' | 'demo_updated' | 'demo_unpublished' | 'demo_republished' | 'demo_extended' | 'demo_deleted'
 
 /**

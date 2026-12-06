@@ -1,6 +1,6 @@
 # Phase 4 – website preview, quality validation, approval
 
-**Product decision:** there is no visual editor or manual customisation. The AI generates the complete site; people only review it and approve or reject. The Phase 3 edit/restore endpoints, editing panels and image/stock pickers were removed from the UI and API.
+**Product decision (superseded in Phase 7):** Phase 4 shipped with no editor: the AI generated the site and people only reviewed it. Phase 7 added a deliberately constrained editor (text, visibility, theme, SEO, contact details) with autosave and versioning, plus an original-vs-redesign view; see [milestone1-release.md](milestone1-release.md) and `PUT /generations/:id/draft` in [api-reference.md](api-reference.md). The notes below describe the Phase 4 review flow, which is unchanged.
 
 ## Review workspace (`/generations/:id`)
 Top toolbar (device toggle 390 / 820 / 1280px, full-screen, generation status, version and approval badges, Regenerate, Reject, Approve), live preview of the real generated site (sandboxed iframe, not a screenshot), quality report and version history. Earlier versions can be viewed read-only. Rendering only includes sections the data supports (Phase 3 assembler); unknown contact details, prices, testimonials, ratings, awards and certifications are never invented.

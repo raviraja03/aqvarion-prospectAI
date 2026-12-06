@@ -70,6 +70,7 @@ export async function login(app: Harness['app'], email: string, password = 'pw-1
 export const authed = (h: Pick<Harness, 'app'>, token: string) => ({
   get: (url: string) => request(h.app).get(`/api/v1${url}`).set('Authorization', `Bearer ${token}`),
   post: (url: string) => request(h.app).post(`/api/v1${url}`).set('Authorization', `Bearer ${token}`),
+  put: (url: string) => request(h.app).put(`/api/v1${url}`).set('Authorization', `Bearer ${token}`),
   patch: (url: string) => request(h.app).patch(`/api/v1${url}`).set('Authorization', `Bearer ${token}`),
   delete: (url: string) => request(h.app).delete(`/api/v1${url}`).set('Authorization', `Bearer ${token}`),
 })

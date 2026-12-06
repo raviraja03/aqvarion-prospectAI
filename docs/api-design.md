@@ -1,5 +1,7 @@
 # API Design
 
+> **Superseded:** the implemented API is documented in [api-reference.md](api-reference.md). This file is the original plan.
+
 Base: `/api/v1`. JSON. Auth: `Authorization: Bearer <access JWT>`; refresh token in httpOnly, Secure, SameSite=Strict cookie. All inputs validated with Zod. Errors: `{ "error": { "code": "VALIDATION_ERROR", "message": "...", "details": [...] } }`. Lists: `?page&pageSize&sort&q` returning `{ data, meta: { page, pageSize, total } }`.
 
 Roles: `admin` (everything), `member` (own prospects/projects, AI tools), `viewer` (read-only).

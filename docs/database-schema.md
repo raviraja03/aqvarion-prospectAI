@@ -1,5 +1,7 @@
 # Database Schema (PostgreSQL 16, Sequelize + sequelize-typescript)
 
+> **As built:** see [database-schema-as-built.md](database-schema-as-built.md) for the tables the migrations actually create. This file is the original design.
+
 Conventions: UUID PKs (`gen_random_uuid()`, built in since PG13), `created_at`/`updated_at` on all tables, `deleted_at` (paranoid) where noted, snake_case columns (`underscored: true`), ENUMs implemented as `VARCHAR` + CHECK (easier to migrate than PG ENUM types), FKs explicit with `ON DELETE` behaviour, JSONB with GIN indexes only where queried. **Migrations are not created in this phase.**
 
 ## ER overview

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Globe, History, Maximize2, Monitor, RefreshCw, Rocket, ShieldCheck, Smartphone, Sparkles, Tablet, ThumbsDown, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Columns2, Globe, History, Maximize2, Pencil, RotateCcw, Monitor, RefreshCw, Rocket, ShieldCheck, Smartphone, Sparkles, Tablet, ThumbsDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea, Label } from '@/components/ui/form-controls'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -12,9 +12,23 @@ import { generationsApi } from '@/services/generations'
 import { copyDemoLink } from '@/services/demos'
 import { cn } from '@/lib/utils'
 import { timeAgo } from '@/utils/format'
+import type { SiteConfig } from '@prospectai/shared'
 import type { ApprovalStatus, LiveChecks, QualityReport, VersionSummary } from '@/types'
 import { PreviewFrame, ResponsiveProbe, type Device } from './preview-frame'
 import { PublishDialog } from './publish-dialog'
+import { OriginalPanel } from './compare-panel'
+import { EditorPanel, useAutosave, validateDraft } from './editor-panel'
+
+/** Cheap content hash so measurements are redone whenever the site's content changes, even when the version id does not. */
+const hashOf = (v: unknown) => { const t = JSON.stringify(v); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
+
+/** Mounted only while editing: owns autosave and reports the validation errors. */
+function EditorHost({ generationId, baseVersionId, initial, draft, setDraft, registerFlush, onSaved }: { generationId: string; baseVersionId: string; initial: SiteConfig; draft: SiteConfig; setDraft: (c: SiteConfig) => void; registerFlush: (f: () => Promise<void>) => void; onSaved: () => void }) {
+  const { state, flush } = useAutosave({ generationId, baseVersionId, draft, initial, onSaved })
+  useEffect(() => { registerFlush(flush) }, [flush, registerFlush])
+  const check = useMemo(() => validateDraft(draft), [draft])
+  return <EditorPanel draft={draft} onChange={setDraft} errors={check.ok ? new Map() : check.errors} saveState={state} />
+}
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'Generated', regenerate_website: 'Regenerated', regenerate_copy: 'Regenerated copy', regenerate_hero: 'Regenerated hero',
@@ -45,6 +59,12 @@ export function GenerationView({ generationId }: { generationId: string }) {
   const [publishing, setPublishing] = useState(false)
   const [reason, setReason] = useState('')
   const [live, setLive] = useState<{ key: string; checks: LiveChecks } | null>(null)
+  const [draft, setDraft] = useState<SiteConfig | null>(null)
+  const [compare, setCompare] = useState(false)
+  const flushRef = useRef<() => Promise<void>>(async () => {})
+  const lastValid = useRef<SiteConfig | null>(null)
+  const registerFlush = useCallback((f: () => Promise<void>) => { flushRef.current = f }, [])
+  const editing = draft !== null
 
   const { data: g, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['generation', generationId],
@@ -78,6 +98,11 @@ export function GenerationView({ generationId }: { generationId: string }) {
     onError: (e: Error) => toast.error('Could not reject', { description: e.message }),
   })
 
+  const restore = useMutation({
+    mutationFn: (versionId: string) => generationsApi.restore(generationId, versionId),
+    onSuccess: (v) => { setViewing(null); toast.success(`Restored as version ${v.number}`, { description: 'It needs approving again before it can be published.' }); refresh() },
+    onError: (e: Error) => toast.error('Could not restore', { description: e.message }),
+  })
   useEffect(() => {
     if (!fullscreen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFullscreen(false) }
@@ -87,8 +112,11 @@ export function GenerationView({ generationId }: { generationId: string }) {
 
   const current = g?.currentVersion ?? null
   const shown = viewing && viewing !== g?.currentVersionId ? old.data ?? null : current
-  const config = shown?.config ?? null
-  const liveKey = `${shown?.id ?? ''}`
+  const savedConfig = shown?.config ?? null
+  // While editing, the preview shows the draft; an invalid draft keeps showing the last valid one.
+  let config = savedConfig
+  if (editing && draft) { const v = validateDraft(draft); if (v.ok) lastValid.current = v.config; config = lastValid.current ?? savedConfig }
+  const liveKey = `${shown?.id ?? ''}:${hashOf(savedConfig)}`
   // Images the config points to that do not exist for this prospect are invisible to the renderer, so count them here.
   const missingRefs = useMemo(() => {
     if (!config || !g) return 0
@@ -160,8 +188,14 @@ export function GenerationView({ generationId }: { generationId: string }) {
               <Button asChild variant="secondary"><a href={g.demo.url} target="_blank" rel="noopener noreferrer" data-testid="open-demo"><ExternalLink className="h-4 w-4" />Open live demo</a></Button>
             </>
           )}
-          <Button variant="secondary" onClick={() => regen.mutate()} disabled={working} loading={regen.isPending}><RefreshCw className="h-4 w-4" />Regenerate website</Button>
-          {reviewable && (
+          {g.prospect.workflow === 'website_redesign' && (
+            <Button variant={compare ? 'primary' : 'secondary'} aria-pressed={compare} onClick={() => setCompare((c) => !c)} data-testid="compare-toggle"><Columns2 className="h-4 w-4" />Compare with original</Button>
+          )}
+          {reviewable && (editing
+            ? <Button onClick={async () => { await flushRef.current(); setDraft(null); lastValid.current = null; refresh() }} data-testid="done-editing"><Check className="h-4 w-4" />Done editing</Button>
+            : <Button variant="secondary" onClick={() => { lastValid.current = null; setDraft(JSON.parse(JSON.stringify(current.config)) as SiteConfig) }} disabled={working} data-testid="edit-website"><Pencil className="h-4 w-4" />Edit website</Button>)}
+          <Button variant="secondary" onClick={() => regen.mutate()} disabled={working || editing} loading={regen.isPending}><RefreshCw className="h-4 w-4" />Regenerate website</Button>
+          {reviewable && !editing && (
             <>
               <Button variant="danger" onClick={() => setRejecting(true)} disabled={working || approval === 'rejected'}><ThumbsDown className="h-4 w-4" />Reject</Button>
               <Button onClick={() => approve.mutate(liveChecks ?? undefined)} loading={approve.isPending}
@@ -200,11 +234,14 @@ export function GenerationView({ generationId }: { generationId: string }) {
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm">
           <History className="h-4 w-4 text-muted" /><span>Viewing earlier version v{shown?.number ?? '…'} (read-only).</span>
           <Button size="sm" variant="secondary" onClick={() => setViewing(null)}>Back to current version</Button>
+          <Button size="sm" onClick={() => viewing && restore.mutate(viewing)} loading={restore.isPending} disabled={working || editing || !shown?.config} data-testid="restore-version"><RotateCcw className="h-4 w-4" />Restore this version</Button>
         </div>
       )}
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Card className="relative h-[78vh] min-h-[520px] overflow-hidden p-0">
+        <div className={cn('grid min-w-0 items-start gap-4', compare && 'lg:grid-cols-2')}>
+        {compare && <OriginalPanel generationId={generationId} />}
+        <Card className="relative h-[78vh] min-h-[520px] min-w-0 overflow-hidden p-0">
           {config ? <PreviewFrame config={config} assets={g.assets} device={device} title={`${g.prospect.displayName} website preview`} /> : <p className="p-6 text-sm text-muted" role="status">Loading version…</p>}
           {working && (
             <div className="absolute inset-0 grid place-items-center bg-background/70 backdrop-blur-sm" role="status">
@@ -212,13 +249,15 @@ export function GenerationView({ generationId }: { generationId: string }) {
             </div>
           )}
         </Card>
+        </div>
         <div className="space-y-4">
+          {editing && draft && current.config && <EditorHost generationId={generationId} baseVersionId={g.currentVersionId!} initial={current.config} draft={draft} setDraft={setDraft} registerFlush={registerFlush} onSaved={refresh} />}
           <QualityPanel q={q} liveChecks={reviewable ? liveChecks : null} measuring={measuring} warnings={shown?.warnings ?? []} />
           <HistoryPanel versions={g.versions} currentId={g.currentVersionId} approvedId={g.approvedVersionId} viewingId={viewing ?? g.currentVersionId} onView={(id) => setViewing(id === g.currentVersionId ? null : id)} />
         </div>
       </div>
 
-      {config && reviewable && <ResponsiveProbe key={liveKey} config={config} assets={g.assets} onResult={onProbe} />}
+      {config && reviewable && !editing && <ResponsiveProbe key={liveKey} config={config} assets={g.assets} onResult={onProbe} />}
 
       {fullscreen && config && (
         <div className="fixed inset-0 z-50 flex flex-col bg-background" role="dialog" aria-modal="true" aria-label="Full-screen website preview" data-testid="fullscreen">
