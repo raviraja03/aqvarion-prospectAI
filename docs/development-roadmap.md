@@ -21,7 +21,7 @@ Prospect forms (RHF+Zod), Cloudinary uploads, SSRF-safe fetcher, IG public metad
 `SiteRenderer`, desktop/tablet/mobile frames, original-vs-redesign view, quality report, approve/reject/regenerate. 
 *Exit (MVP):* analyze → generate → preview → approve, end to end.
 
-## Phase 5 — Demo hosting & publishing
+## Phase 5 — Demo hosting & publishing (done: docs/phase5-publishing.md)
 Publish/unpublish, slugs, public route, noindex, expiry sweeper job, branding shell, optional access token.
 
 ## Phase 6 — Projects & history

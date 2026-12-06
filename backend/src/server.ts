@@ -6,6 +6,7 @@ import { seedAdmin } from './db/seed'
 import { jobs } from './jobs/runner'
 import { recoverAnalyses } from './services/analysis-pipeline'
 import { recoverGenerations } from './services/generation-pipeline'
+import { startExpirySweeper } from './services/demo-expiry'
 
 const e = env()
 const sequelize = db()
@@ -20,11 +21,15 @@ if (resumed) logger.info({ resumed }, 'resumed pending analyses')
 const resumedSites = await recoverGenerations().catch(() => 0)
 if (resumedSites) logger.info({ resumed: resumedSites }, 'resumed pending website generations')
 
-const server = createApp().listen(e.PORT, () => logger.info(`API listening on :${e.PORT} (AI provider: ${e.AI_PROVIDER})`))
+const stopSweeper = startExpirySweeper()
+const host = e.HOST ?? (e.NODE_ENV === 'production' ? '127.0.0.1' : undefined)
+const onListening = () => logger.info(`API listening on ${host ?? '*'}:${e.PORT} (AI provider: ${e.AI_PROVIDER})`)
+const server = host ? createApp().listen(e.PORT, host, onListening) : createApp().listen(e.PORT, onListening)
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'shutting down')
   server.close()
+  stopSweeper()
   await Promise.race([jobs.idle(), new Promise((r) => setTimeout(r, 15_000))])
   await sequelize.close()
   process.exit(0)

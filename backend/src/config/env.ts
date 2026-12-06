@@ -8,6 +8,8 @@ const bool = z
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().default(4000),
+  /** Interface to bind. Defaults to loopback in production (Nginx is the only public listener) and to all interfaces otherwise. */
+  HOST: z.string().optional(),
   LOG_LEVEL: z.string().default('info'),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -54,6 +56,17 @@ const schema = z.object({
   UNSPLASH_ACCESS_KEY: z.string().optional(),
   UNSPLASH_API_BASE: z.string().default('https://api.unsplash.com'),
 
+  // Demo hosting (Phase 5). The demo host serves every published demo from this one process.
+  /** Public origin of the demo host, without a trailing slash, e.g. https://demo.aqvarion.com */
+  PUBLIC_DEMO_BASE_URL: z.string().url().default('http://localhost:4000'),
+  /** Built frontend (contains demo.html and assets/). Relative paths resolve from the backend working directory. */
+  DEMO_DIST_DIR: z.string().default('../frontend/dist'),
+  DEMO_DEFAULT_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(14),
+  DEMO_MAX_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  DEMO_SWEEP_INTERVAL_MS: z.coerce.number().int().min(1000).default(10 * 60_000),
+  PUBLISH_RATE_LIMIT_PER_HOUR: z.coerce.number().int().min(1).default(30),
+  DEMO_PUBLIC_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(300),
+
   // Seeding
   SEED_ADMIN_EMAIL: z.string().optional(),
   SEED_ADMIN_PASSWORD: z.string().optional(),
@@ -77,6 +90,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.STORAGE_DRIVER === 'cloudinary' && !(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET)) {
     throw new Error('STORAGE_DRIVER=cloudinary requires CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET')
   }
+  if (env.DEMO_DEFAULT_EXPIRY_DAYS > env.DEMO_MAX_EXPIRY_DAYS) throw new Error('DEMO_DEFAULT_EXPIRY_DAYS cannot exceed DEMO_MAX_EXPIRY_DAYS')
+  if (env.NODE_ENV === 'production' && !env.PUBLIC_DEMO_BASE_URL.startsWith('https://')) throw new Error('PUBLIC_DEMO_BASE_URL must be an https:// URL in production')
   if (env.STOCK_PROVIDER === 'unsplash' && !env.UNSPLASH_ACCESS_KEY) throw new Error('STOCK_PROVIDER=unsplash requires UNSPLASH_ACCESS_KEY')
   return env
 }

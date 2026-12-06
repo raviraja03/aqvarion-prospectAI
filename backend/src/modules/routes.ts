@@ -10,6 +10,8 @@ import { getActivity, getOverview } from './overview.service'
 import { RegenerateSchema, ReviewSchema, approveVersion, getGenerationBundle, getVersion, listForProspect, regenerate, rejectVersion, startGeneration, templatesDto } from './generations.service'
 import { generationDto, versionDto, versionSummaryDto } from './generations.dto'
 import { importStockPhoto, searchStock, stockEnabled } from '../services/stock'
+import { deleteDemo, demoForGeneration, extendDemo, extendSchema, getDemo, listDemos, previewPublish, publishDemo, publishSchema, republishDemo, unpublishDemo } from './demos.service'
+import { demoDto } from './demos.dto'
 import { notFound, unauthorized } from '../utils/errors'
 import { analysisDto, assetDto, prospectDto, scoreDto } from './dto'
 import { EditResultSchema, ScoreOverrideSchema, editResult, getAnalysisBundle, listAnalyses, overrideScore, startAnalysis } from './analyses.service'
@@ -156,7 +158,8 @@ export function buildRouter(): Router {
 
   r.get('/generations/:id', async (req, res) => {
     const { generation, prospect, versions, current, assets } = await getGenerationBundle(String(req.params.id), req.user!)
-    res.json({ data: { ...generationDto(generation, versions, current), prospect: prospectDto(prospect), assets: assets.map(assetDto) } })
+    const demo = await demoForGeneration(generation.id)
+    res.json({ data: { ...generationDto(generation, versions, current), prospect: prospectDto(prospect), assets: assets.map(assetDto), demo: demo ? demoDto(demo) : null } })
   })
 
   r.get('/generations/:id/versions/:versionId', async (req, res) => {
@@ -178,6 +181,35 @@ export function buildRouter(): Router {
     const v = await rejectVersion(String(req.params.id), ReviewSchema.parse(req.body ?? {}), req.user!)
     res.json({ data: versionDto(v) })
   })
+
+  // --- Demo publishing (Phase 5) ---
+  // Publishing re-validates and re-optimises everything, so it is rate limited per user.
+  const publishLimiter = rateLimit({ windowMs: 60 * 60_000, limit: () => env().PUBLISH_RATE_LIMIT_PER_HOUR, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (req) => req.user?.id ?? 'anon', message: { error: { code: 'RATE_LIMITED', message: 'Too many publish requests. Try again later.' } } })
+
+  // The preview decodes and re-encodes every image like a real publish does, so it is limited too (more generously: people open the dialog more often than they publish).
+  const previewLimiter = rateLimit({ windowMs: 60 * 60_000, limit: () => env().PUBLISH_RATE_LIMIT_PER_HOUR * 4, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (req) => req.user?.id ?? 'anon', message: { error: { code: 'RATE_LIMITED', message: 'Too many publish checks. Try again later.' } } })
+
+  r.get('/generations/:id/publish-preview', previewLimiter, async (req, res) => {
+    res.json({ data: await previewPublish(String(req.params.id), req.user!) })
+  })
+
+  r.post('/generations/:id/publish', requireWrite, publishLimiter, async (req, res) => {
+    const { demo, created } = await publishDemo(String(req.params.id), publishSchema().parse(req.body ?? {}), req.user!)
+    res.status(created ? 201 : 200).json({ data: { ...demoDto(demo), created } })
+  })
+
+  r.get('/demos', async (req, res) => { res.json({ data: (await listDemos(req.user!)).map((d) => demoDto(d)) }) })
+  r.get('/demos/:id', async (req, res) => { res.json({ data: demoDto(await getDemo(String(req.params.id), req.user!)) }) })
+  r.post('/demos/:id/unpublish', requireWrite, async (req, res) => { res.json({ data: demoDto(await unpublishDemo(String(req.params.id), req.user!)) }) })
+  r.post('/demos/:id/republish', requireWrite, publishLimiter, async (req, res) => {
+    res.json({ data: demoDto(await republishDemo(String(req.params.id), publishSchema().parse(req.body ?? {}), req.user!)) })
+  })
+  r.post('/demos/:id/extend', requireWrite, async (req, res) => {
+    res.json({ data: demoDto(await extendDemo(String(req.params.id), extendSchema().parse(req.body ?? {}).days, req.user!)) })
+  })
+  r.delete('/demos/:id', requireWrite, async (req, res) => { await deleteDemo(String(req.params.id), req.user!); res.status(204).end() })
 
   // Optional licensed stock photos (only when configured)
   r.get('/stock/search', async (req, res) => {

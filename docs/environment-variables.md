@@ -68,3 +68,17 @@ Frontend: `VITE_API_BASE_URL` (default `/api/v1`, proxied to `localhost:4000` by
 | `CLOUDINARY_FOLDER` | prospectai | Upload folder |
 | `STOCK_PROVIDER` | none | `none` or `unsplash` |
 | `UNSPLASH_ACCESS_KEY` | – | Required when `STOCK_PROVIDER=unsplash` |
+
+## Phase 5 (demo publishing)
+| Variable | Default | Purpose |
+|---|---|---|
+| `HOST` | `127.0.0.1` in production, all interfaces otherwise | Interface the API binds to. Keep loopback behind Nginx |
+| `PUBLIC_DEMO_BASE_URL` | `http://localhost:4000` | Public origin of the demo host; live URLs are `<base>/<slug>`. Must be `https://` in production |
+| `DEMO_DIST_DIR` | `../frontend/dist` | Built frontend; the API reads `demo.html` and serves `assets/` from it |
+| `DEMO_DEFAULT_EXPIRY_DAYS` | 14 | Expiry applied at publish time (configurable per publish) |
+| `DEMO_MAX_EXPIRY_DAYS` | 90 | Upper bound for publish and extend; the default may not exceed it |
+| `DEMO_SWEEP_INTERVAL_MS` | 600000 | Bookkeeping sweep that marks expired demos. Expiry is enforced per request regardless |
+| `PUBLISH_RATE_LIMIT_PER_HOUR` | 30 | Publishes per user per hour (previews allow 4x) |
+| `DEMO_PUBLIC_RATE_LIMIT_PER_MIN` | 300 | Public demo requests per IP per minute |
+
+A production example is in `deploy/backend.env.production.example`.

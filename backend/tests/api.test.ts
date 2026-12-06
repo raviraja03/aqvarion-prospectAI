@@ -514,7 +514,7 @@ afterAll(() => { void fs; void GOOD_HTML })
 
 describe('overview, activity and status filter', () => {
   it('is empty for a new workspace', async () => {
-    expect((await api.get('/overview')).body.data).toEqual({ totalProspects: 0, totalGenerated: 0, activeProjects: 0 })
+    expect((await api.get('/overview')).body.data).toEqual({ totalProspects: 0, totalGenerated: 0, activeProjects: 0, publishedDemos: 0 })
     expect((await api.get('/activity')).body.data).toEqual([])
   })
   it('counts prospects and analyses and reports activity newest first', async () => {
@@ -522,7 +522,7 @@ describe('overview, activity and status filter', () => {
     await createIg({ sourceUrl: 'https://instagram.com/other.shop' })
     await analyze(p.id)
     const o = (await api.get('/overview')).body.data
-    expect(o).toEqual({ totalProspects: 2, totalGenerated: 1, activeProjects: 1 })
+    expect(o).toEqual({ totalProspects: 2, totalGenerated: 1, activeProjects: 1, publishedDemos: 0 })
     const act = (await api.get('/activity?limit=5')).body.data
     expect(act).toHaveLength(1)
     expect(act[0].kind).toBe('analysis_completed')

@@ -13,7 +13,7 @@ import { badRequest, conflict, forbidden, notFound, tooMany } from '../utils/err
 import { findOwned } from './prospects.service'
 
 const UUID = /^[0-9a-f-]{36}$/i
-const writable = (u: AuthUser) => { if (u.role === 'viewer') throw forbidden('Your role is read-only') }
+export const writable = (u: AuthUser) => { if (u.role === 'viewer') throw forbidden('Your role is read-only') }
 
 export const templatesDto = () => templateList().map((t) => ({
   id: t.id, name: t.name, category: t.categoryLabel, description: t.description,
@@ -21,7 +21,7 @@ export const templatesDto = () => templateList().map((t) => ({
   sections: t.sections.map((s) => s.type),
 }))
 
-async function loadGeneration(id: string, user: AuthUser) {
+export async function loadGeneration(id: string, user: AuthUser) {
   if (!UUID.test(id)) throw notFound('Generation')
   const generation = await WebsiteGeneration.findByPk(id)
   if (!generation) throw notFound('Generation')
@@ -35,7 +35,7 @@ async function nextVersionNumber(generationId: string, transaction: Transaction)
   return (max ?? 0) + 1
 }
 
-async function assertNotBusy(generationId: string) {
+export async function assertNotBusy(generationId: string) {
   const busy = await WebsiteVersion.findOne({ where: { generationId, status: 'generating' }, attributes: ['id'] })
   if (busy) throw conflict('GENERATION_IN_PROGRESS', 'A version is already being generated for this website', { versionId: busy.id })
 }
@@ -110,7 +110,7 @@ export async function regenerate(generationId: string, input: z.infer<typeof Reg
 
 // ---------------- review: approve / reject (there is deliberately no manual editing) ----------------
 
-async function sourceTextFor(generation: WebsiteGeneration, config: SiteConfig) {
+export async function sourceTextFor(generation: WebsiteGeneration, config: SiteConfig) {
   const analysis = await BusinessAnalysis.findByPk(generation.analysisId)
   const { Prospect } = await import('../models')
   const prospect = await Prospect.findByPk(generation.prospectId)

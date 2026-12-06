@@ -14,7 +14,6 @@ const ProjectDetail = lazy(() => import('@/pages/project-detail'))
 const AnalysisPage = lazy(() => import('@/pages/analysis'))
 const GenerationPage = lazy(() => import('@/pages/generation'))
 const Demos = lazy(() => import('@/pages/demos'))
-const DemoPublic = lazy(() => import('@/pages/demo-public'))
 const Settings = lazy(() => import('@/pages/settings'))
 const NotFound = lazy(() => import('@/pages/not-found'))
 
@@ -33,7 +32,6 @@ export const router = createBrowserRouter([
     element: <Root />,
     children: [
       { path: '/login', element: <Login /> },
-      { path: '/d/:slug', element: <DemoPublic /> },
       {
         element: <Protected />,
         children: [

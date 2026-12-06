@@ -23,13 +23,38 @@ export interface Project {
 
 export interface PublishedDemo {
   id: string
-  projectId: string
+  prospectId: string
+  generationId: string
   businessName: string
   slug: string
+  /** Full public address, built by the server from PUBLIC_DEMO_BASE_URL. */
+  url: string
   status: DemoStatus
+  versionId: string | null
+  versionNumber: number | null
+  publishCount: number
   createdAt: string
+  publishedAt: string
   expiresAt: string
-  isDemoData?: boolean
+  unpublishedAt: string | null
+  daysLeft: number
+  deployment: { configHash: string | null; templateId: string | null; qualityScore: number | null; imageCount: number; imageBytes: number; originalImageBytes: number }
+}
+
+export interface PreflightCheck { id: string; label: string; status: 'pass' | 'warn' | 'fail'; detail?: string }
+export interface PublishPreview {
+  canPublish: boolean
+  checks: PreflightCheck[]
+  business: { name: string }
+  version: { id: string; number: number }
+  slug: string
+  url: string
+  /** True when the URL already exists (republish): it will not change. */
+  slugIsFinal: boolean
+  existing: PublishedDemo | null
+  updatesLiveDemo: boolean
+  expiry: { defaultDays: number; maxDays: number }
+  image: { count: number; bytes: number; originalBytes: number }
 }
 
 export interface ActivityItem {
@@ -173,4 +198,5 @@ export interface Generation {
   versions: VersionSummary[]
   prospect: { id: string; displayName: string }
   assets: AssetInfo[]
+  demo: PublishedDemo | null
 }

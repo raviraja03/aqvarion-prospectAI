@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "start:prod": "node start.mjs",
     "typecheck": "tsc --noEmit",
     "migrate": "tsx src/db/cli.ts up",
     "migrate:down": "tsx src/db/cli.ts down",
@@ -14,8 +15,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@prospectai/shared": "*",
     "@anthropic-ai/sdk": "^1.17.0",
+    "@prospectai/shared": "*",
     "bcryptjs": "^3.0.3",
     "cheerio": "^1.2.0",
     "cookie-parser": "^1.4.7",
@@ -32,6 +33,7 @@
     "pino-http": "^11.0.0",
     "sequelize": "^6.37.8",
     "sequelize-typescript": "^2.1.6",
+    "sharp": "^0.35.6",
     "umzug": "^3.8.3",
     "undici": "^7.30.3",
     "zod": "^4.6.7"

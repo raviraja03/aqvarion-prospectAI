@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
-  build: { rollupOptions: { input: { main: path.resolve(__dirname, 'index.html'), site: path.resolve(__dirname, 'site.html') } } },
+  build: { rollupOptions: { input: { main: path.resolve(__dirname, 'index.html'), site: path.resolve(__dirname, 'site.html'), demo: path.resolve(__dirname, 'demo.html') } } },
   // The generated-site frame is sandboxed without allow-same-origin (opaque origin), so its module scripts are
   // fetched cross-origin and need CORS. In production serve /assets/* and /site.html with Access-Control-Allow-Origin: *.
   preview: { cors: true },

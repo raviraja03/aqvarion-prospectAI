@@ -1,7 +1,7 @@
 import { Op, UniqueConstraintError, literal, type WhereOptions } from 'sequelize'
 import { z } from 'zod'
 import { db } from '../db/sequelize'
-import { BusinessAnalysis, Prospect, ProspectAsset, type ManualDetails } from '../models'
+import { BusinessAnalysis, Prospect, ProspectAsset, PublishedDemo, type ManualDetails } from '../models'
 import type { AuthUser } from '../middleware'
 import { parseSafeUrl, UrlRejectedError } from '../security/url-guard'
 import { parseInstagramUrl, InstagramUrlError } from '../services/instagram'
@@ -179,7 +179,11 @@ export async function updateProspect(id: string, patch: z.infer<typeof UpdatePro
 
 export async function deleteProspect(id: string, user: AuthUser) {
   const p = await findOwned(id, user)
-  await p.destroy()
+  await db().transaction(async (transaction) => {
+    // Published demos of a deleted prospect go offline in the same transaction.
+    await PublishedDemo.update({ status: 'unpublished', unpublishedAt: new Date() }, { where: { prospectId: p.id, status: 'active' }, transaction })
+    await p.destroy({ transaction })
+  })
 }
 
 export async function addAssets(id: string, files: UploadedFiles, user: AuthUser) {

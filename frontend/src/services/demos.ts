@@ -1,31 +1,20 @@
-import type { PublishedDemo } from '@/types'
-import { delay, getDb, save } from '@/mocks/store'
-
-// MOCK until Phase 5 (demo hosting).
-function sweepExpired() {
-  for (const d of getDb().demos) {
-    if (d.status === 'active' && new Date(d.expiresAt).getTime() < Date.now()) d.status = 'expired'
-  }
-}
-
-export const demoUrl = (slug: string) => `${window.location.origin}/d/${slug}`
+import type { PublishPreview, PublishedDemo } from '@/types'
+import { api } from './api'
 
 export const demosApi = {
-  async list(): Promise<PublishedDemo[]> {
-    sweepExpired()
-    return delay([...getDb().demos].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), 250)
-  },
-  async getBySlug(slug: string): Promise<PublishedDemo> {
-    sweepExpired()
-    const d = getDb().demos.find((x) => x.slug === slug)
-    if (!d) throw new Error('Demo not found')
-    return delay(d, 200)
-  },
-  async unpublish(id: string): Promise<PublishedDemo> {
-    const d = getDb().demos.find((x) => x.id === id)
-    if (!d) throw new Error('Demo not found')
-    d.status = 'unpublished'
-    save()
-    return delay(d, 300)
-  },
+  list: () => api<PublishedDemo[]>('/demos'),
+  /** Runs every pre-publish check and returns what would go live. Publishes nothing. */
+  preview: (generationId: string) => api<PublishPreview>(`/generations/${generationId}/publish-preview`),
+  /** First publish, or refresh of the live demo with the approved version. The URL never changes. */
+  publish: (generationId: string, expiresInDays?: number) =>
+    api<PublishedDemo & { created: boolean }>(`/generations/${generationId}/publish`, { method: 'POST', json: expiresInDays ? { expiresInDays } : {} }),
+  unpublish: (id: string) => api<PublishedDemo>(`/demos/${id}/unpublish`, { method: 'POST', json: {} }),
+  /** Brings an unpublished or expired demo back online as it was, with a fresh expiry. */
+  republish: (id: string, expiresInDays?: number) => api<PublishedDemo>(`/demos/${id}/republish`, { method: 'POST', json: expiresInDays ? { expiresInDays } : {} }),
+  extend: (id: string, days: number) => api<PublishedDemo>(`/demos/${id}/extend`, { method: 'POST', json: { days } }),
+  remove: (id: string) => api<void>(`/demos/${id}`, { method: 'DELETE' }),
+}
+
+export async function copyDemoLink(url: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(url); return true } catch { return false }
 }

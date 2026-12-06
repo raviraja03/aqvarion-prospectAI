@@ -8,7 +8,8 @@ Architecture and plans: see [docs/](docs/). Phase 2 API: [docs/api-phase2.md](do
 ## Status
 - Phase 1: workspace UI. Done.
 - Phase 2: prospect input and AI business analysis (real backend). Done. Website generation is **not** implemented yet.
-- Published demos are still sample data (Phase 5).
+- Phase 3 and 4: generation, preview, quality validation, approval. Done.
+- Phase 5: demo hosting and publishing (slugs, expiry, unpublish, Nginx/PM2 deploy files). Done, see [docs/phase5-publishing.md](docs/phase5-publishing.md) and [docs/deployment.md](docs/deployment.md).
 
 ## Run locally
 
@@ -31,6 +32,9 @@ To use real Claude analysis set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` 
 npm run test          # backend: vitest + supertest against a real embedded PostgreSQL
 npm run typecheck     # backend tsc + frontend tsc -b
 ```
+
+## Phase 5 – publishing
+Approved sites are published to `PUBLIC_DEMO_BASE_URL/<slug>` from one shared renderer, noindex, with expiry (14 days default), unpublish, republish, extend and delete. Deployment and rollback: [docs/deployment.md](docs/deployment.md).
 
 ## Phase 3 – website generation
 After an analysis completes, **Generate Website** builds a validated, template-based website (7 categories) from the verified facts, previewed in a sandboxed iframe. See [docs/api-phase3.md](docs/api-phase3.md) and [docs/testing-phase3.md](docs/testing-phase3.md). Demo data: `npx tsx backend/scripts/seed-demos.ts`.

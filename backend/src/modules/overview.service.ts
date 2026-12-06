@@ -1,5 +1,5 @@
 import { Op } from 'sequelize'
-import { BusinessAnalysis, Prospect } from '../models'
+import { BusinessAnalysis, Prospect, PublishedDemo } from '../models'
 import type { AuthUser } from '../middleware'
 import { scopeFor } from './prospects.service'
 
@@ -10,7 +10,8 @@ async function scopedProspectIds(user: AuthUser): Promise<string[]> {
 
 export async function getOverview(user: AuthUser) {
   const ids = await scopedProspectIds(user)
-  if (ids.length === 0) return { totalProspects: 0, totalGenerated: 0, activeProjects: 0 }
+  if (ids.length === 0) return { totalProspects: 0, totalGenerated: 0, activeProjects: 0, publishedDemos: 0 }
+  const publishedDemos = await PublishedDemo.count({ where: { prospectId: { [Op.in]: ids }, status: 'active', expiresAt: { [Op.gt]: new Date() } } })
   const analyses = await BusinessAnalysis.findAll({ where: { prospectId: { [Op.in]: ids } }, attributes: ['prospectId', 'status', 'createdAt'], order: [['createdAt', 'DESC']] })
   const latest = new Map<string, string>()
   for (const a of analyses) if (!latest.has(a.prospectId)) latest.set(a.prospectId, a.status)
@@ -18,6 +19,7 @@ export async function getOverview(user: AuthUser) {
     totalProspects: ids.length,
     totalGenerated: analyses.filter((a) => a.status === 'completed').length,
     activeProjects: [...latest.values()].filter((s) => s === 'queued' || s === 'running' || s === 'completed').length,
+    publishedDemos,
   }
 }
 

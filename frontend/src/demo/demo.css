@@ -1,0 +1,18 @@
+/* Public demo shell: the AQVARION notice and boot/error states. The site itself is styled by site.css. */
+html { background: #0b1530; }
+#demo { padding-bottom: 64px; }
+.boot { margin: 0; padding: 48px 24px; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #667; text-align: center; }
+.boot.err { color: #b00020; }
+
+.demo-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483000;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 14px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: #0b1530; color: rgba(255, 255, 255, .85); border-top: 1px solid rgba(255, 255, 255, .14);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center;
+}
+.demo-bar strong { color: #fff; letter-spacing: .08em; }
+.demo-bar .sep { color: rgba(255, 255, 255, .35); }
+.demo-bar .brand-mark { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
+@media (max-width: 520px) { #demo { padding-bottom: 92px; } .demo-bar .sep { display: none; } .demo-bar { font-size: 12.5px; } }
+@media print { .demo-bar { display: none; } }

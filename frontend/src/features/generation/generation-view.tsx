@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, Check, CheckCircle2, History, Maximize2, Monitor, RefreshCw, ShieldCheck, Smartphone, Sparkles, Tablet, ThumbsDown, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Globe, History, Maximize2, Monitor, RefreshCw, Rocket, ShieldCheck, Smartphone, Sparkles, Tablet, ThumbsDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea, Label } from '@/components/ui/form-controls'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -9,10 +9,12 @@ import { Badge, Card } from '@/components/ui/misc'
 import { ErrorState } from '@/components/common/states'
 import { ApiError } from '@/services/api'
 import { generationsApi } from '@/services/generations'
+import { copyDemoLink } from '@/services/demos'
 import { cn } from '@/lib/utils'
 import { timeAgo } from '@/utils/format'
 import type { ApprovalStatus, LiveChecks, QualityReport, VersionSummary } from '@/types'
 import { PreviewFrame, ResponsiveProbe, type Device } from './preview-frame'
+import { PublishDialog } from './publish-dialog'
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'Generated', regenerate_website: 'Regenerated', regenerate_copy: 'Regenerated copy', regenerate_hero: 'Regenerated hero',
@@ -40,6 +42,7 @@ export function GenerationView({ generationId }: { generationId: string }) {
   const [fullscreen, setFullscreen] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState(false)
+  const [publishing, setPublishing] = useState(false)
   const [reason, setReason] = useState('')
   const [live, setLive] = useState<{ key: string; checks: LiveChecks } | null>(null)
 
@@ -145,7 +148,18 @@ export function GenerationView({ generationId }: { generationId: string }) {
         <Badge>v{shown?.number}</Badge>
         <Badge tone={APPROVAL[shown?.approval ?? 'pending'].tone} data-testid="approval-status">{APPROVAL[shown?.approval ?? 'pending'].label}</Badge>
         {g.publishable && <Badge tone="success"><ShieldCheck className="h-3 w-3" />Ready to publish</Badge>}
+        {g.demo && (
+          <Badge tone={g.demo.status === 'active' ? 'violet' : 'neutral'} data-testid="demo-status">
+            <Globe className="h-3 w-3" />Demo {g.demo.status === 'active' ? `live until ${new Date(g.demo.expiresAt).toLocaleDateString()}` : g.demo.status}
+          </Badge>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {g.demo?.status === 'active' && (
+            <>
+              <Button variant="secondary" onClick={async () => ((await copyDemoLink(g.demo!.url)) ? toast.success('Link copied to clipboard') : toast.error('Could not copy — copy the link manually'))}><Copy className="h-4 w-4" />Copy link</Button>
+              <Button asChild variant="secondary"><a href={g.demo.url} target="_blank" rel="noopener noreferrer" data-testid="open-demo"><ExternalLink className="h-4 w-4" />Open live demo</a></Button>
+            </>
+          )}
           <Button variant="secondary" onClick={() => regen.mutate()} disabled={working} loading={regen.isPending}><RefreshCw className="h-4 w-4" />Regenerate website</Button>
           {reviewable && (
             <>
@@ -154,6 +168,11 @@ export function GenerationView({ generationId }: { generationId: string }) {
                 disabled={working || approval !== 'pending' || mustRegenerate || measuring} title={mustRegenerate ? 'Critical issues: regenerate the website first' : measuring ? 'Checking the layout…' : undefined}>
                 <CheckCircle2 className="h-4 w-4" />Approve website
               </Button>
+              {g.publishable && !(g.demo?.status === 'active' && g.demo.versionId === g.currentVersionId) && (
+                <Button onClick={() => setPublishing(true)} disabled={working} data-testid="publish-demo">
+                  <Rocket className="h-4 w-4" />{g.demo ? (g.demo.versionId !== g.currentVersionId ? 'Publish update' : 'Republish demo') : 'Publish demo'}
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -211,6 +230,8 @@ export function GenerationView({ generationId }: { generationId: string }) {
           <div className="min-h-0 flex-1"><PreviewFrame config={config} assets={g.assets} device={device} title={`${g.prospect.displayName} full-screen preview`} /></div>
         </div>
       )}
+
+      <PublishDialog generationId={generationId} open={publishing} onOpenChange={setPublishing} />
 
       <Dialog open={rejecting} onOpenChange={setRejecting}>
         <DialogContent>

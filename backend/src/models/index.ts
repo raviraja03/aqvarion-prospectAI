@@ -210,4 +210,55 @@ export class WebsiteVersion extends Model {
   @UpdatedAt declare updatedAt: Date
 }
 
-export const models = [User, Prospect, ProspectAsset, BusinessAnalysis, LeadScore, AiGenerationLog, WebsiteGeneration, WebsiteVersion]
+export type DemoStatus = 'active' | 'unpublished' | 'expired' | 'deleted'
+
+export interface DemoDeployment {
+  configHash: string
+  sourceVersionId: string
+  templateId: string
+  schemaVersion: number
+  imageCount: number
+  imageBytes: number
+  originalImageBytes: number
+  checks: Array<{ id: string; status: 'pass' | 'warn' | 'fail'; label: string }>
+  qualityScore: number
+  baseUrl: string
+  publishedAt: string
+}
+
+@Table({ tableName: 'published_demos' })
+export class PublishedDemo extends Model {
+  @PrimaryKey @Default(DataType.UUIDV4) @Column(DataType.UUID) declare id: string
+  @ForeignKey(() => Prospect) @Column({ type: DataType.UUID, field: 'prospect_id' }) declare prospectId: string
+  @ForeignKey(() => WebsiteGeneration) @Column({ type: DataType.UUID, field: 'generation_id' }) declare generationId: string
+  @AllowNull @Column({ type: DataType.UUID, field: 'version_id' }) declare versionId: string | null
+  @AllowNull @Column({ type: DataType.INTEGER, field: 'version_number' }) declare versionNumber: number | null
+  @Column(DataType.STRING) declare slug: string
+  @Column({ type: DataType.STRING, field: 'business_name' }) declare businessName: string
+  @Default('active') @Column(DataType.STRING) declare status: DemoStatus
+  @AllowNull @Column(DataType.JSONB) declare config: SiteConfig | null
+  @AllowNull @Column({ type: DataType.STRING, field: 'config_hash' }) declare configHash: string | null
+  @Default({}) @Column(DataType.JSONB) declare deployment: Partial<DemoDeployment>
+  @Default(1) @Column({ type: DataType.INTEGER, field: 'publish_count' }) declare publishCount: number
+  @AllowNull @Column({ type: DataType.UUID, field: 'published_by' }) declare publishedBy: string | null
+  @Column({ type: DataType.DATE, field: 'published_at' }) declare publishedAt: Date
+  @Column({ type: DataType.DATE, field: 'expires_at' }) declare expiresAt: Date
+  @AllowNull @Column({ type: DataType.DATE, field: 'unpublished_at' }) declare unpublishedAt: Date | null
+  @AllowNull @Column({ type: DataType.DATE, field: 'deleted_at' }) declare deletedAt: Date | null
+  @CreatedAt declare createdAt: Date
+  @UpdatedAt declare updatedAt: Date
+}
+
+@Table({ tableName: 'published_demo_images', timestamps: false })
+export class PublishedDemoImage extends Model {
+  @PrimaryKey @Column({ type: DataType.UUID, field: 'demo_id' }) declare demoId: string
+  @PrimaryKey @Column({ type: DataType.UUID, field: 'asset_id' }) declare assetId: string
+  @Column(DataType.STRING) declare mime: string
+  @Column(DataType.INTEGER) declare width: number
+  @Column(DataType.INTEGER) declare height: number
+  @Column(DataType.INTEGER) declare bytes: number
+  @Column(DataType.STRING) declare etag: string
+  @Column(DataType.BLOB) declare data: Buffer
+}
+
+export const models = [User, Prospect, ProspectAsset, BusinessAnalysis, LeadScore, AiGenerationLog, WebsiteGeneration, WebsiteVersion, PublishedDemo, PublishedDemoImage]
