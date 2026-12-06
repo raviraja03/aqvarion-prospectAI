@@ -1,5 +1,6 @@
 import { env } from '../config/env'
 import { logger } from '../config/logger'
+import { logActivity } from './activity'
 import { db } from '../db/sequelize'
 import { AiError } from '../ai/client'
 import { applyFabricationGuard, buildCorpus, clampScores, computeConfidence, reconcileFieldSources, type DataRichness } from '../ai/guards'
@@ -130,6 +131,7 @@ async function failAnalysis(a: BusinessAnalysis, err: unknown) {
   const message = err instanceof AppError ? err.message : 'The analysis failed unexpectedly'
   if (!(err instanceof AppError)) logger.error({ err, analysisId: a.id }, 'analysis crashed')
   await a.update({ status: 'failed', errorCode: code, errorMessage: message, finishedAt: new Date() })
+  await logActivity(a.prospectId, null, 'analysis_failed', `The analysis failed: ${message}`, { analysisId: a.id, code })
 }
 
 export async function processAnalysis(analysisId: string): Promise<void> {
@@ -197,6 +199,7 @@ export async function processAnalysis(analysisId: string): Promise<void> {
           category: prospect.category ?? finalResult.businessCategory ?? null,
           pipelineStage: 'analyzed',
         }, { transaction })
+        await logActivity(prospect.id, null, 'analysis_completed', 'The business analysis completed', { analysisId: analysis.id }, transaction)
       })
       return
     } catch (err) {

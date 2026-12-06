@@ -6,6 +6,7 @@ import { db } from '../db/sequelize'
 import { isRegenerable } from '../ai/site-schemas'
 import type { AuthUser } from '../middleware'
 import { BusinessAnalysis, ProspectAsset, WebsiteGeneration, WebsiteVersion, type RegenScope, type VersionSource } from '../models'
+import { logActivity } from '../services/activity'
 import { enqueueVersion, sourceTextOf } from '../services/generation-pipeline'
 import { buildFacts } from '../ai/site-prompts'
 import { buildQualityReport } from '../services/site-quality'
@@ -73,6 +74,7 @@ export async function startGeneration(analysisId: string, opts: { templateId?: s
     }, { transaction })
     return { generation, version }
   })
+  await logActivity(prospect.id, user.id, 'generation_started', out.version.source === 'generate' ? 'Started generating the website' : `Regenerated the whole website (version ${out.version.versionNumber})`, { versionId: out.version.id, versionNumber: out.version.versionNumber, templateId: out.version.templateId })
   enqueueVersion(out.version.id)
   return out
 }
@@ -90,7 +92,7 @@ export const RegenerateSchema = z.object({
 
 export async function regenerate(generationId: string, input: z.infer<typeof RegenerateSchema>, user: AuthUser) {
   writable(user)
-  const { generation } = await loadGeneration(generationId, user)
+  const { generation, prospect } = await loadGeneration(generationId, user)
   if (!generation.currentVersionId) throw conflict('NOTHING_TO_REGENERATE', 'This website has no completed version to regenerate from')
   await assertNotBusy(generation.id)
   await assertQuota(user)
@@ -104,6 +106,7 @@ export async function regenerate(generationId: string, input: z.infer<typeof Reg
       status: 'generating', userEdits: parent.userEdits,
     }, { transaction }))
   await generation.update({ status: 'generating', errorCode: null, errorMessage: null })
+  await logActivity(prospect.id, user.id, 'generation_regenerated', `Regenerated the ${input.scope === 'section' ? `${input.section} section` : input.scope} (version ${version.versionNumber})`, { versionId: version.id, versionNumber: version.versionNumber, scope: input.scope })
   enqueueVersion(version.id)
   return { generation, version }
 }
@@ -162,6 +165,7 @@ export async function approveVersion(generationId: string, input: z.infer<typeof
     await version.update({ approvalStatus: 'approved', approvedAt: now, approvedBy: user.id, rejectedAt: null, rejectedBy: null, rejectionReason: null, qualityReport: report, liveChecks: live ?? null }, { transaction })
     await generation.update({ approvedVersionId: version.id, approvedAt: now }, { transaction })
     await prospect.update({ pipelineStage: 'ready_to_publish' }, { transaction })
+    await logActivity(prospect.id, user.id, 'version_approved', `Approved version ${version.versionNumber}`, { versionId: version.id, versionNumber: version.versionNumber }, transaction)
   })
   return version
 }
@@ -174,6 +178,7 @@ export async function rejectVersion(generationId: string, input: z.infer<typeof 
     await version.update({ approvalStatus: 'rejected', rejectedAt: new Date(), rejectedBy: user.id, rejectionReason: input.reason || null }, { transaction })
     if (wasApproved) await generation.update({ approvedVersionId: null, approvedAt: null }, { transaction })
     if (prospect.pipelineStage === 'ready_to_publish') await prospect.update({ pipelineStage: 'generated' }, { transaction })
+    await logActivity(prospect.id, user.id, 'version_rejected', `Rejected version ${version.versionNumber}${input.reason ? `: ${input.reason}` : ''}`, { versionId: version.id, versionNumber: version.versionNumber }, transaction)
   })
   return version
 }

@@ -10,7 +10,7 @@ import { Input, Select } from '@/components/ui/form-controls'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { projectsApi } from '@/services/projects'
 import { CATEGORIES } from '@/utils/constants'
-import type { Project } from '@/types'
+import type { Project, ProjectSummary } from '@/types'
 
 const editSchema = z.object({
   name: z.string().trim().min(2, 'Name is too short').max(80),
@@ -19,12 +19,12 @@ const editSchema = z.object({
 })
 type EditValues = z.infer<typeof editSchema>
 
-export function EditProjectDialog({ project, onClose }: { project: Project | null; onClose: () => void }) {
+export function EditProjectDialog({ project, onClose }: { project: Pick<Project | ProjectSummary, 'id' | 'name' | 'businessName' | 'category'> | null; onClose: () => void }) {
   const qc = useQueryClient()
   const { register, handleSubmit, reset, formState: { errors } } = useForm<EditValues>({ resolver: zodResolver(editSchema) })
-  useEffect(() => { if (project) reset({ name: project.name, businessName: project.businessName, category: project.category }) }, [project, reset])
+  useEffect(() => { if (project) reset({ name: project.name, businessName: project.businessName, category: project.category ?? 'Other' }) }, [project, reset])
   const save = useMutation({
-    mutationFn: (v: EditValues) => projectsApi.update(project!.id, v),
+    mutationFn: (v: EditValues) => projectsApi.update(project!.id, { projectName: v.name, businessName: v.businessName, category: v.category }),
     onSuccess: () => {
       toast.success('Project updated')
       qc.invalidateQueries({ queryKey: ['projects'] })

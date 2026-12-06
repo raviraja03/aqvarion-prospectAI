@@ -24,7 +24,7 @@ Prospect forms (RHF+Zod), Cloudinary uploads, SSRF-safe fetcher, IG public metad
 ## Phase 5 — Demo hosting & publishing (done: docs/phase5-publishing.md)
 Publish/unpublish, slugs, public route, noindex, expiry sweeper job, branding shell, optional access token.
 
-## Phase 6 — Projects & history
+## Phase 6 — Projects & history (done: docs/phase6-projects.md)
 My Projects, version history, filters, Published Demos management; CRM pipeline, notes, follow-ups, outreach drafts (approval-gated, manual send).
 
 ## Phase 7 — Testing, security, deployment

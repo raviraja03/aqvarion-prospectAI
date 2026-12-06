@@ -5,6 +5,7 @@ import { BusinessAnalysis, Prospect, ProspectAsset, PublishedDemo, type ManualDe
 import type { AuthUser } from '../middleware'
 import { parseSafeUrl, UrlRejectedError } from '../security/url-guard'
 import { parseInstagramUrl, InstagramUrlError } from '../services/instagram'
+import { logActivity } from '../services/activity'
 import { removeAsset, saveAsset, sniffImage } from '../services/storage'
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors'
 
@@ -24,6 +25,7 @@ export const CreateProspectSchema = z.object({
 export type CreateProspectInput = z.infer<typeof CreateProspectSchema>
 
 export const UpdateProspectSchema = z.object({
+  projectName: z.string().trim().min(1).max(120).optional(),
   businessName: z.string().trim().min(1).max(200).optional(),
   category: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(2000).optional(),
@@ -103,6 +105,7 @@ export async function createProspect(input: CreateProspectInput, files: Uploaded
         category: input.category,
         manualDetails: details,
       }, { transaction })
+      await logActivity(prospect.id, user.id, 'project_created', 'Created the project', { workflow: input.workflow }, transaction)
       const assets: ProspectAsset[] = []
       for (const { file, kind, sniffed } of toStore) {
         const storageKey = await saveAsset(prospect.id, file.buffer, sniffed.ext)
@@ -169,11 +172,14 @@ export async function updateProspect(id: string, patch: z.infer<typeof UpdatePro
   for (const k of ['description', 'instructions', 'captions'] as const) {
     if (patch[k] !== undefined) { if (patch[k]) details[k] = patch[k]; else delete details[k] }
   }
+  const changed = (Object.keys(patch) as Array<keyof typeof patch>).filter((k) => patch[k] !== undefined)
   await p.update({
+    projectName: patch.projectName ?? p.projectName,
     businessName: patch.businessName ?? p.businessName,
     category: patch.category ?? p.category,
     manualDetails: details,
   })
+  if (changed.length) await logActivity(p.id, user.id, 'project_updated', `Updated the project details (${changed.join(', ')})`, { fields: changed })
   return p
 }
 

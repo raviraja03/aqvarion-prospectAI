@@ -1,10 +1,21 @@
-import type { Paged, Project, ProjectStatus, ToolType } from '@/types'
+import type { GenerationMode, LifecycleStatus, Paged, Project, ProjectDetails, ProjectSort, ProjectStatus, ProjectSummary, PublishingStatus, ToolType } from '@/types'
 import { api, apiPaged } from './api'
 
 export interface ProjectFilters {
   q?: string
   type?: ToolType | 'all'
   status?: ProjectStatus | 'all'
+  page?: number
+  pageSize?: number
+}
+
+export interface ProjectQuery {
+  q?: string
+  category?: string
+  mode?: GenerationMode
+  status?: LifecycleStatus
+  publishing?: PublishingStatus
+  sort?: ProjectSort
   page?: number
   pageSize?: number
 }
@@ -62,6 +73,15 @@ function toProject(p: ProspectDto): Project {
 }
 
 export const projectsApi = {
+  /** Phase 6 list: filters, sorting and paging all run in the database. */
+  async query(f: ProjectQuery = {}): Promise<Paged<ProjectSummary>> {
+    const qs = new URLSearchParams()
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '' && v !== null) qs.set(k, String(v))
+    return apiPaged<ProjectSummary>(`/projects?${qs}`)
+  },
+  details: (id: string) => api<ProjectDetails>(`/projects/${id}`),
+  duplicate: (id: string, name?: string) => api<{ id: string }>(`/projects/${id}/duplicate`, { method: 'POST', json: name ? { name } : {} }),
+
   async list(f: ProjectFilters = {}): Promise<Paged<Project>> {
     const { q = '', type = 'all', status = 'all', page = 1, pageSize = 6 } = f
     const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
@@ -100,11 +120,11 @@ export const projectsApi = {
     return api(`/prospects/${id}/analyze`, { method: 'POST' })
   },
 
-  async update(id: string, patch: Pick<Project, 'businessName' | 'category'>): Promise<Project> {
-    return toProject(await api<ProspectDto>(`/prospects/${id}`, { method: 'PATCH', json: { businessName: patch.businessName, category: patch.category } }))
+  async update(id: string, patch: { projectName?: string; businessName?: string; category?: string }): Promise<void> {
+    await api(`/projects/${id}`, { method: 'PATCH', json: patch })
   },
 
   async remove(id: string): Promise<void> {
-    await api(`/prospects/${id}`, { method: 'DELETE' })
+    await api(`/projects/${id}`, { method: 'DELETE' })
   },
 }

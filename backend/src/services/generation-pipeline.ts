@@ -10,6 +10,7 @@ import { runAi } from '../ai/service'
 import { jobs } from '../jobs/runner'
 import { BusinessAnalysis, Prospect, ProspectAsset, WebsiteGeneration, WebsiteVersion, type RegenScope } from '../models'
 import { AppError } from '../utils/errors'
+import { logActivity } from './activity'
 import { MAX_ATTEMPTS, retryDelay, sleep } from './analysis-pipeline'
 import { EMPTY_CONTACT, assembleConfig, buildTheme, preserveEdits, type AssetLite } from './site-assembler'
 import { buildQualityReport, contactTexts } from './site-quality'
@@ -204,6 +205,7 @@ async function failVersion(ctx: { generation: WebsiteGeneration; version: Websit
     await ctx.version.update({ status: 'failed', errorCode: code, errorMessage: message }, { transaction })
     // An earlier good version stays current; only a generation with nothing to show is "failed".
     await ctx.generation.update({ status: ctx.generation.currentVersionId ? 'ready' : 'failed', errorCode: code, errorMessage: message }, { transaction })
+    await logActivity(ctx.generation.prospectId, null, 'generation_failed', `Version ${ctx.version.versionNumber} failed: ${message}`, { versionId: ctx.version.id, code }, transaction)
   })
 }
 
@@ -245,6 +247,7 @@ export async function processVersion(versionId: string): Promise<void> {
         }, { transaction })
         await generation.update({ status: 'ready', templateId: config.templateId, currentVersionId: version.id, errorCode: null, errorMessage: null }, { transaction })
         if (['new', 'analyzed', 'ready_to_publish'].includes(prospect.pipelineStage)) await prospect.update({ pipelineStage: 'generated' }, { transaction })
+        await logActivity(prospect.id, null, 'generation_completed', `Version ${version.versionNumber} is ready for review`, { versionId: version.id, versionNumber: version.versionNumber }, transaction)
       })
       return
     } catch (err) {

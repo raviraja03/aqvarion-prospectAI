@@ -200,3 +200,46 @@ export interface Generation {
   assets: AssetInfo[]
   demo: PublishedDemo | null
 }
+
+// ---- Phase 6: project management ----
+export type LifecycleStatus = 'draft' | 'analyzing' | 'analyzed' | 'analysis_failed' | 'generating' | 'generation_failed' | 'in_review' | 'approved' | 'rejected' | 'published'
+export type PublishingStatus = 'not_published' | 'live' | 'expired' | 'unpublished'
+export type GenerationMode = 'instagram' | 'website_redesign'
+export type ProjectSort = 'newest' | 'oldest' | 'modified'
+
+export interface ProjectSummary {
+  id: string
+  name: string
+  businessName: string
+  category: string | null
+  generationMode: GenerationMode
+  status: LifecycleStatus
+  generationStatus: 'none' | GenerationStatus
+  reviewStatus: ApprovalStatus | null
+  publishingStatus: PublishingStatus
+  createdAt: string
+  lastModifiedAt: string
+  duplicatedFromId: string | null
+  score: number | null
+  analysisId: string | null
+  analysisStatus: string
+  generationId: string | null
+  currentVersionNumber: number | null
+  versionCount: number
+  demo: { id: string; slug: string; expiresAt: string } | null
+  can: { preview: boolean; regenerate: boolean; generate: boolean; publish: boolean }
+}
+
+export interface ProjectActivityItem { id: string; kind: string; message: string; at: string; by: string | null; meta: Record<string, unknown> }
+export interface ProjectVersion extends VersionSummary { isCurrent: boolean; isApproved: boolean; isPublished: boolean }
+
+export interface ProjectDetails {
+  project: ProjectSummary
+  prospect: { id: string; displayName: string; instagramUrl: string | null; websiteUrl: string | null; details: { description?: string; instructions?: string }; assets: AssetInfo[] }
+  analysis: (Analysis & { score: unknown }) | null
+  latestAnalysis: { id: string; status: string } | null
+  analyses: Array<{ id: string; status: string; createdAt: string; finishedAt: string | null; attempts: number; confidence: number | null; error: { code: string; message: string } | null }>
+  website: (Omit<Generation, 'versions' | 'prospect' | 'assets' | 'demo'> & { config: import('@prospectai/shared').SiteConfig | null; versions: ProjectVersion[] }) | null
+  demo: (PublishedDemo & { effectiveStatus: DemoStatus }) | null
+  activity: ProjectActivityItem[]
+}

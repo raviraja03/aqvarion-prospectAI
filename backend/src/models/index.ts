@@ -43,6 +43,8 @@ export class Prospect extends Model {
   @AllowNull @Column(DataType.STRING) declare category: string | null
   @Default({}) @Column({ type: DataType.JSONB, field: 'manual_details' }) declare manualDetails: ManualDetails
   @Default('new') @Column({ type: DataType.STRING, field: 'pipeline_stage' }) declare pipelineStage: string
+  @AllowNull @Column({ type: DataType.STRING, field: 'project_name' }) declare projectName: string | null
+  @AllowNull @Column({ type: DataType.UUID, field: 'duplicated_from_id' }) declare duplicatedFromId: string | null
   @CreatedAt declare createdAt: Date
   @UpdatedAt declare updatedAt: Date
   @DeletedAt declare deletedAt: Date | null
@@ -261,4 +263,15 @@ export class PublishedDemoImage extends Model {
   @Column(DataType.BLOB) declare data: Buffer
 }
 
-export const models = [User, Prospect, ProspectAsset, BusinessAnalysis, LeadScore, AiGenerationLog, WebsiteGeneration, WebsiteVersion, PublishedDemo, PublishedDemoImage]
+@Table({ tableName: 'project_activity', updatedAt: false })
+export class ProjectActivity extends Model {
+  @PrimaryKey @Default(DataType.UUIDV4) @Column(DataType.UUID) declare id: string
+  @ForeignKey(() => Prospect) @Column({ type: DataType.UUID, field: 'prospect_id' }) declare prospectId: string
+  @AllowNull @Column({ type: DataType.UUID, field: 'user_id' }) declare userId: string | null
+  @Column(DataType.STRING) declare kind: string
+  @Column(DataType.STRING) declare message: string
+  @Default({}) @Column(DataType.JSONB) declare meta: Record<string, unknown>
+  @CreatedAt declare createdAt: Date
+}
+
+export const models = [User, Prospect, ProspectAsset, BusinessAnalysis, LeadScore, AiGenerationLog, WebsiteGeneration, WebsiteVersion, PublishedDemo, PublishedDemoImage, ProjectActivity]

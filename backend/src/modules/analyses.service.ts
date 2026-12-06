@@ -5,6 +5,7 @@ import { db } from '../db/sequelize'
 import { EditResultSchema, SCORE_CAPS, type EditResult, type FieldSources } from '../ai/schemas'
 import { BusinessAnalysis, LeadScore, ProspectAsset } from '../models'
 import type { AuthUser } from '../middleware'
+import { logActivity } from '../services/activity'
 import { enqueueAnalysis } from '../services/analysis-pipeline'
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../utils/errors'
 import { findOwned } from './prospects.service'
@@ -31,6 +32,7 @@ export async function startAnalysis(prospectId: string, user: AuthUser) {
     throw tooMany(`Daily AI analysis limit reached (${env().AI_DAILY_ANALYSES_PER_USER}). Try again tomorrow.`)
   }
   const analysis = await BusinessAnalysis.create({ prospectId: prospect.id, createdBy: user.id, workflow: prospect.sourceType, status: 'queued' })
+  await logActivity(prospect.id, user.id, 'analysis_started', 'Started the business analysis', { analysisId: analysis.id })
   enqueueAnalysis(analysis.id)
   return analysis
 }
@@ -55,7 +57,7 @@ export async function editResult(id: string, patch: EditResult, user: AuthUser) 
   if (user.role === 'viewer') throw forbidden('Your role is read-only')
   const keys = Object.keys(patch) as Array<keyof EditResult>
   if (keys.length === 0) throw badRequest('NO_CHANGES', 'No fields to update')
-  const { analysis } = await loadAnalysis(id, user)
+  const { analysis, prospect } = await loadAnalysis(id, user)
   if (analysis.status !== 'completed' || !analysis.result) throw conflict('ANALYSIS_NOT_READY', 'Only completed analyses can be edited')
 
   const fieldSources = { ...(analysis.fieldSources as FieldSources) }
@@ -67,6 +69,7 @@ export async function editResult(id: string, patch: EditResult, user: AuthUser) 
     ;(fieldSources as Record<string, string>)[k] = empty ? 'unknown' : 'user_provided'
   }
   await analysis.update({ result: result as never, fieldSources })
+  await logActivity(prospect.id, user.id, 'analysis_edited', `Edited the analysis (${keys.join(', ')})`, { analysisId: analysis.id, fields: keys })
   return analysis
 }
 

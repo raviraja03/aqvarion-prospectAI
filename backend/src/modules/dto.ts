@@ -5,6 +5,8 @@ export const prospectDto = (p: Prospect) => ({
   workflow: p.sourceType,
   businessName: p.businessName,
   displayName: p.businessName ?? p.instagramHandle ?? p.websiteHost ?? 'Unnamed prospect',
+  projectName: p.projectName ?? `${p.businessName ?? p.instagramHandle ?? p.websiteHost ?? 'Unnamed prospect'} ${p.sourceType === 'instagram' ? 'website' : 'redesign'}`,
+  duplicatedFromId: p.duplicatedFromId,
   instagramUrl: p.instagramUrl,
   instagramHandle: p.instagramHandle,
   websiteUrl: p.websiteUrl,

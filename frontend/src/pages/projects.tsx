@@ -1,63 +1,87 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Eye, FolderKanban, MoreHorizontal, Pencil, Plus, Search, SearchX, Trash2 } from 'lucide-react'
+import { FolderKanban, Plus, Search, SearchX } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { EmptyState, ErrorState } from '@/components/common/states'
-import { ProjectStatusBadge, TypeBadge } from '@/components/common/status-badge'
-import { ConfirmDialog } from '@/components/common/confirm-dialog'
+import { GenerationBadge, LIFECYCLE, LifecycleBadge, ModeBadge, PublishingBadge } from '@/components/common/status-badge'
 import { Pagination } from '@/components/common/pagination'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/form-controls'
 import { Card, Skeleton } from '@/components/ui/misc'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown'
-import { EditProjectDialog, useDeleteProject } from '@/features/projects/project-actions'
+import { ProjectCommands } from '@/features/projects/project-commands'
 import { useDebounce } from '@/hooks/use-debounce'
-import { projectsApi, type ProjectFilters } from '@/services/projects'
-import { formatDate } from '@/utils/format'
-import type { Project } from '@/types'
+import { projectsApi, type ProjectQuery } from '@/services/projects'
+import { CATEGORIES } from '@/utils/constants'
+import { daysUntil, formatDate, timeAgo } from '@/utils/format'
+import type { GenerationMode, LifecycleStatus, ProjectSort, PublishingStatus } from '@/types'
 
-const PAGE_SIZE = 6
+const PAGE_SIZE = 10
+const PUBLISHING: Record<PublishingStatus, string> = { not_published: 'Not published', live: 'Live', expired: 'Expired', unpublished: 'Unpublished' }
+const SORTS: Record<ProjectSort, string> = { newest: 'Newest first', oldest: 'Oldest first', modified: 'Recently modified' }
 
+/** Filters live in the URL, so a filtered list survives a refresh and can be shared or bookmarked. */
 export default function ProjectsPage() {
-  const [q, setQ] = useState('')
-  const [type, setType] = useState<ProjectFilters['type']>('all')
-  const [status, setStatus] = useState<ProjectFilters['status']>('all')
-  const [page, setPage] = useState(1)
-  const [editing, setEditing] = useState<Project | null>(null)
-  const [deleting, setDeleting] = useState<Project | null>(null)
+  const [params, setParams] = useSearchParams()
+  const latest = useRef(params)
+  latest.current = params
+  const [q, setQ] = useState(params.get('q') ?? '')
   const dq = useDebounce(q, 300)
+  const category = params.get('category') ?? ''
+  const mode = (params.get('mode') ?? '') as GenerationMode | ''
+  const status = (params.get('status') ?? '') as LifecycleStatus | ''
+  const publishing = (params.get('publishing') ?? '') as PublishingStatus | ''
+  const sort = (params.get('sort') ?? 'newest') as ProjectSort
+  const page = Math.max(1, Number(params.get('page') ?? 1) || 1)
 
-  useEffect(() => { setPage(1) }, [dq, type, status])
+  const set = (patch: Record<string, string | number | null>, keepPage = false) => {
+    // Built from the latest value, not the last render's: two changes in quick succession must both apply.
+    const next = new URLSearchParams(latest.current)
+    for (const [k, v] of Object.entries(patch)) (v === null || v === '' ? next.delete(k) : next.set(k, String(v)))
+    if (!keepPage) next.delete('page')
+    latest.current = next
+    setParams(next, { replace: true })
+  }
+  useEffect(() => { if ((params.get('q') ?? '') !== dq.trim()) set({ q: dq.trim() || null }) }, [dq]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ['projects', 'list', dq, type, status, page],
-    queryFn: () => projectsApi.list({ q: dq, type, status, page, pageSize: PAGE_SIZE }),
-    placeholderData: keepPreviousData,
-  })
-  const del = useDeleteProject(() => setDeleting(null))
-  const filtered = dq !== '' || type !== 'all' || status !== 'all'
-  const reset = () => { setQ(''); setType('all'); setStatus('all') }
+  const query: ProjectQuery = { q: dq.trim() || undefined, category: category || undefined, mode: mode || undefined, status: status || undefined, publishing: publishing || undefined, sort, page, pageSize: PAGE_SIZE }
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ['projects', 'list', query], queryFn: () => projectsApi.query(query), placeholderData: keepPreviousData })
+  const filtered = !!(dq.trim() || category || mode || status || publishing)
+  const reset = () => { setQ(''); latest.current = new URLSearchParams(); setParams({}, { replace: true }) }
 
-  // If the last item on a page is deleted, step back a page.
-  useEffect(() => { if (data && data.data.length === 0 && data.meta.total > 0 && page > 1) setPage(page - 1) }, [data, page])
+  // After deleting the last row of a page, step back one page.
+  useEffect(() => { if (data && data.data.length === 0 && data.meta.total > 0 && page > 1) set({ page: page - 1 }, true) }, [data, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
-      <PageHeader title="My Projects" description="Everything you've generated, in one place." actions={<Button asChild><Link to="/tools"><Plus className="h-4 w-4" />New project</Link></Button>} />
+      <PageHeader title="My Projects" description="Every website you've generated: reopen, continue, publish or duplicate." actions={<Button asChild><Link to="/tools"><Plus className="h-4 w-4" />New project</Link></Button>} />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_200px_200px_auto]">
-        <div className="relative sm:col-span-2 lg:col-span-1">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="relative sm:col-span-2 lg:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" />
-          <Input aria-label="Search projects" className="pl-9" placeholder="Search by project, business or category…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input aria-label="Search by business name" className="pl-9" placeholder="Search by business name…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <Select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value as ProjectFilters['type'])}>
-          <option value="all">All types</option><option value="instagram">Instagram → Website</option><option value="redesign">Website redesign</option>
+        <Select aria-label="Filter by category" value={category} onChange={(e) => set({ category: e.target.value })}>
+          <option value="">All categories</option>{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </Select>
-        <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as ProjectFilters['status'])}>
-          <option value="all">All statuses</option><option value="draft">Not analyzed</option><option value="processing">Processing</option><option value="ready">Analysis ready</option><option value="failed">Failed</option>
+        <Select aria-label="Filter by generation mode" value={mode} onChange={(e) => set({ mode: e.target.value })}>
+          <option value="">All modes</option><option value="instagram">Instagram → Website</option><option value="website_redesign">Website redesign</option>
         </Select>
-        {filtered && <Button variant="ghost" onClick={reset}>Clear filters</Button>}
+        <Select aria-label="Filter by project status" value={status} onChange={(e) => set({ status: e.target.value })}>
+          <option value="">All statuses</option>{(Object.keys(LIFECYCLE) as LifecycleStatus[]).map((s) => <option key={s} value={s}>{LIFECYCLE[s].label}</option>)}
+        </Select>
+        <Select aria-label="Filter by publishing status" value={publishing} onChange={(e) => set({ publishing: e.target.value })}>
+          <option value="">All publishing</option>{(Object.keys(PUBLISHING) as PublishingStatus[]).map((s) => <option key={s} value={s}>{PUBLISHING[s]}</option>)}
+        </Select>
+      </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted" aria-live="polite">{data ? `${data.meta.total} project${data.meta.total === 1 ? '' : 's'}` : ' '}</p>
+        <div className="flex items-center gap-2">
+          {filtered && <Button variant="ghost" size="sm" onClick={reset}>Clear filters</Button>}
+          <Select aria-label="Sort projects" className="w-44" value={sort} onChange={(e) => set({ sort: e.target.value === 'newest' ? null : e.target.value })}>
+            {(Object.keys(SORTS) as ProjectSort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
+          </Select>
+        </div>
       </div>
 
       {isError ? <ErrorState message={(error as Error).message} onRetry={() => refetch()} /> : isLoading ? (
@@ -69,41 +93,33 @@ export default function ProjectsPage() {
       ) : data && (
         <div className={isFetching ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
           <Card className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="w-full min-w-[960px] text-sm">
               <thead><tr className="border-b border-border text-left text-xs text-muted">
-                <th className="px-4 py-3 font-medium">Project</th><th className="px-4 py-3 font-medium">Business</th><th className="px-4 py-3 font-medium">Type</th><th className="px-4 py-3 font-medium">Created</th><th className="px-4 py-3 font-medium">Status</th><th className="px-4 py-3 text-right font-medium">Actions</th>
+                {['Project', 'Business', 'Mode', 'Dates', 'Status', 'Generation', 'Publishing'].map((h) => <th key={h} className="px-3 py-3 font-medium">{h}</th>)}
+                <th className="px-3 py-3 text-right font-medium">Actions</th>
               </tr></thead>
               <tbody className="divide-y divide-border">
                 {data.data.map((p) => (
                   <tr key={p.id} className="hover:bg-surface-2/50">
-                    <td className="px-4 py-3 font-medium"><Link to={`/projects/${p.id}`} className="hover:text-brand-cyan">{p.name}</Link></td>
-                    <td className="px-4 py-3 text-muted">{p.businessName}</td>
-                    <td className="px-4 py-3"><TypeBadge type={p.type} /></td>
-                    <td className="px-4 py-3 text-muted">{formatDate(p.createdAt)}</td>
-                    <td className="px-4 py-3"><ProjectStatusBadge status={p.status} /></td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        <Button asChild variant="ghost" size="sm"><Link to={`/projects/${p.id}`}><Eye className="h-4 w-4" />Preview</Link></Button>
-                        <Button variant="ghost" size="sm" onClick={() => setEditing(p)}><Pencil className="h-4 w-4" />Edit</Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`More actions for ${p.name}`}><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
-                          <DropdownMenuContent><DropdownMenuItem danger onSelect={() => setDeleting(p)}><Trash2 className="h-4 w-4" />Delete</DropdownMenuItem></DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                    <td className="px-3 py-3 font-medium"><Link to={`/projects/${p.id}`} className="hover:text-brand-cyan">{p.name}</Link>{p.duplicatedFromId && <span className="ml-2 text-xs font-normal text-muted">copy</span>}</td>
+                    <td className="px-3 py-3"><div>{p.businessName}</div><div className="text-xs text-muted">{p.category ?? 'No category'}</div></td>
+                    <td className="px-3 py-3"><ModeBadge mode={p.generationMode} short /></td>
+                    <td className="whitespace-nowrap px-3 py-3 text-xs text-muted" title={`Last modified ${new Date(p.lastModifiedAt).toLocaleString()}`}><div>Created {formatDate(p.createdAt)}</div><div>Modified {timeAgo(p.lastModifiedAt)}</div></td>
+                    <td className="px-3 py-3"><LifecycleBadge status={p.status} /></td>
+                    <td className="px-3 py-3"><GenerationBadge status={p.generationStatus} /></td>
+                    <td className="px-3 py-3">
+                      <PublishingBadge status={p.publishingStatus} />
+                      {p.publishingStatus === 'live' && p.demo && <div className="mt-1 text-xs text-muted">{Math.max(0, daysUntil(p.demo.expiresAt))}d left</div>}
                     </td>
+                    <td className="px-3 py-3"><ProjectCommands project={p} layout="menu" /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </Card>
-          <Pagination page={data.meta.page} pageSize={data.meta.pageSize} total={data.meta.total} onPage={setPage} />
+          <Pagination page={data.meta.page} pageSize={data.meta.pageSize} total={data.meta.total} onPage={(n) => set({ page: n }, true)} />
         </div>
       )}
-
-      <EditProjectDialog project={editing} onClose={() => setEditing(null)} />
-      <ConfirmDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)} danger title="Delete this project?"
-        description={`"${deleting?.name}" will be permanently removed. This can't be undone.`} confirmLabel="Delete project"
-        loading={del.isPending} onConfirm={() => deleting && del.mutate(deleting.id)} />
     </div>
   )
 }

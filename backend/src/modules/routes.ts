@@ -12,6 +12,7 @@ import { generationDto, versionDto, versionSummaryDto } from './generations.dto'
 import { importStockPhoto, searchStock, stockEnabled } from '../services/stock'
 import { deleteDemo, demoForGeneration, extendDemo, extendSchema, getDemo, listDemos, previewPublish, publishDemo, publishSchema, republishDemo, unpublishDemo } from './demos.service'
 import { demoDto } from './demos.dto'
+import { DuplicateSchema, ProjectListSchema, duplicateProject, getProject, listProjects } from './projects.service'
 import { notFound, unauthorized } from '../utils/errors'
 import { analysisDto, assetDto, prospectDto, scoreDto } from './dto'
 import { EditResultSchema, ScoreOverrideSchema, editResult, getAnalysisBundle, listAnalyses, overrideScore, startAnalysis } from './analyses.service'
@@ -56,6 +57,22 @@ export function buildRouter(): Router {
     const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(50).default(8) }).parse(req.query)
     res.json({ data: await getActivity(req.user!, limit) })
   })
+
+  // ---- projects (Phase 6): a project is a prospect together with its analysis, website, versions and demo ----
+  r.get('/projects', async (req, res) => {
+    const q = ProjectListSchema.parse(req.query)
+    const { rows, total } = await listProjects(q, req.user!)
+    res.json({ data: rows, meta: { page: q.page, pageSize: q.pageSize, total } })
+  })
+  r.get('/projects/:id', async (req, res) => { res.json({ data: await getProject(String(req.params.id), req.user!) }) })
+  r.patch('/projects/:id', requireWrite, async (req, res) => {
+    res.json({ data: prospectDto(await updateProspect(String(req.params.id), UpdateProspectSchema.parse(req.body), req.user!)) })
+  })
+  r.post('/projects/:id/duplicate', requireWrite, async (req, res) => {
+    const copy = await duplicateProject(String(req.params.id), DuplicateSchema.parse(req.body ?? {}), req.user!)
+    res.status(201).json({ data: prospectDto(copy) })
+  })
+  r.delete('/projects/:id', requireWrite, async (req, res) => { await deleteProspect(String(req.params.id), req.user!); res.status(204).end() })
 
   r.get('/prospects', async (req, res) => {
     const q = z.object({

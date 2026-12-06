@@ -8,6 +8,7 @@ import type { AuthUser } from '../middleware'
 import { ProspectAsset, PublishedDemo, PublishedDemoImage, WebsiteGeneration, WebsiteVersion, type DemoDeployment } from '../models'
 import { ImageProblem, imageBudgets, optimizeImage, type OptimizedImage } from '../services/demo-media'
 import { RESERVED_SLUGS, slugCandidates } from '../services/demo-slug'
+import { logActivity } from '../services/activity'
 import { buildQualityReport } from '../services/site-quality'
 import { readAsset } from '../services/storage'
 import { badRequest, conflict, notFound } from '../utils/errors'
@@ -216,6 +217,7 @@ export async function publishDemo(generationId: string, input: z.infer<ReturnTyp
         }
         await PublishedDemoImage.bulkCreate(plan.images.map((i) => ({ demoId: demo!.id, assetId: i.assetId, mime: i.mime, width: i.width, height: i.height, bytes: i.bytes, etag: i.etag, data: i.data })), { transaction })
         await plan.prospect.update({ pipelineStage: 'published' }, { transaction })
+        await logActivity(plan.prospectId, user.id, created ? 'demo_published' : 'demo_updated', created ? `Published the demo at /${demo.slug}` : `Published an update to /${demo.slug} (version ${plan.versionNumber})`, { slug: demo.slug, versionNumber: plan.versionNumber, expiresAt: fields.expiresAt.toISOString() }, transaction)
         return { demo, created }
       })
     } catch (e) {
@@ -254,6 +256,7 @@ export async function unpublishDemo(id: string, user: AuthUser) {
   await db().transaction(async (transaction) => {
     await demo.update({ status: 'unpublished', unpublishedAt: new Date() }, { transaction })
     await releaseProspectStage(demo.prospectId, demo.generationId, transaction)
+    await logActivity(demo.prospectId, user.id, 'demo_unpublished', `Unpublished the demo at /${demo.slug}`, { slug: demo.slug }, transaction)
   })
   return demo
 }
@@ -274,6 +277,7 @@ export async function republishDemo(id: string, input: z.infer<ReturnType<typeof
   await db().transaction(async (transaction) => {
     await demo.update({ status: 'active', publishedAt: now, expiresAt: new Date(now.getTime() + days * DAY), unpublishedAt: null, publishCount: demo.publishCount + 1, publishedBy: user.id }, { transaction })
     await prospect.update({ pipelineStage: 'published' }, { transaction })
+    await logActivity(demo.prospectId, user.id, 'demo_republished', `Republished the demo at /${demo.slug}`, { slug: demo.slug, expiresAt: demo.expiresAt.toISOString() }, transaction)
   })
   return demo
 }
@@ -290,6 +294,7 @@ export async function extendDemo(id: string, days: number, user: AuthUser) {
   await db().transaction(async (transaction) => {
     await demo.update({ expiresAt: new Date(next), status: 'active' }, { transaction })
     if (status === 'expired') { const p = await Prospect.findByPk(demo.prospectId, { transaction }); if (p && ['ready_to_publish', 'generated'].includes(p.pipelineStage)) await p.update({ pipelineStage: 'published' }, { transaction }) }
+    await logActivity(demo.prospectId, user.id, 'demo_extended', `Extended /${demo.slug} by ${days} day${days === 1 ? '' : 's'}`, { slug: demo.slug, days, expiresAt: new Date(next).toISOString() }, transaction)
   })
   return demo
 }
@@ -302,6 +307,7 @@ export async function deleteDemo(id: string, user: AuthUser) {
     await PublishedDemoImage.destroy({ where: { demoId: demo.id }, transaction })
     await demo.update({ status: 'deleted', config: null, configHash: null, deletedAt: new Date() }, { transaction })
     await releaseProspectStage(demo.prospectId, demo.generationId, transaction)
+    await logActivity(demo.prospectId, user.id, 'demo_deleted', `Deleted the demo at /${demo.slug}`, { slug: demo.slug }, transaction)
   })
 }
 
